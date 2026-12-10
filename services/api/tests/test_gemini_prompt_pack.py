@@ -4,6 +4,7 @@ Prompt pack, JSON parsing, schema + usefulness gates for Gemini clip analysis.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -16,6 +17,7 @@ from app.services.gemini_prompt import (
     build_gemini_clip_analysis_prompt,
     get_response_schema_hint,
 )
+from app.services.gemini_tier_prompt import build_tier_aware_prompt
 
 
 def test_prompt_builder_includes_critical_instructions() -> None:
@@ -51,6 +53,72 @@ def test_prompt_builder_safe_defaults_when_missing_fields() -> None:
     assert "stance_label: none" in pack.user_prompt
     assert "notes: none" in pack.user_prompt
     assert "first_pass_readiness: usable" in pack.user_prompt
+    assert "Approximate motion window" not in pack.user_prompt
+    assert pack.includes_motion_window is False
+
+
+def test_prompt_includes_motion_window_after_technical_quality_signals() -> None:
+    meta = ClipAnalysisMetadata.from_job_upload(
+        video_path="/tmp/clip.mp4",
+        clip_label="session-a",
+        stance="regular",
+        obstacle="flat",
+        tricks=["kickflip"],
+        duration_seconds=3.5,
+        mime_type="video/mp4",
+        technical_quality_summary="readiness=usable; visible motion across sampled frames",
+        motion_window={"start_ms": 0, "end_ms": 367},
+    )
+    pack = build_gemini_clip_analysis_prompt(meta)
+
+    assert (
+        pack.user_prompt.index("technical signals:")
+        < pack.user_prompt.index("Approximate motion window")
+        < pack.user_prompt.index("Required output goals:")
+    )
+    assert "- start_ms: 0\n- end_ms: 367" in pack.user_prompt
+    assert pack.response_schema_hint == get_response_schema_hint()
+    assert pack.includes_motion_window is True
+
+
+@pytest.mark.parametrize(
+    ("readiness", "window"),
+    [
+        pytest.param("limited", {"start_ms": 0, "end_ms": 367}, id="limited-clip"),
+        pytest.param("insufficient", {"start_ms": 0, "end_ms": 367}, id="insufficient-clip"),
+        pytest.param("usable", {}, id="empty-window"),
+        pytest.param("usable", {"start_ms": 0}, id="missing-end"),
+        pytest.param("usable", {"start_ms": -1, "end_ms": 367}, id="negative-start"),
+        pytest.param("usable", {"start_ms": 367, "end_ms": 100}, id="reversed-window"),
+        pytest.param("usable", {"start_ms": 100, "end_ms": 100}, id="empty-interval"),
+        pytest.param("usable", {"start_ms": True, "end_ms": 367}, id="boolean-start"),
+    ],
+)
+def test_prompt_omits_unusable_motion_window(readiness: str, window: dict[str, int]) -> None:
+    meta = replace(
+        ClipAnalysisMetadata.all_unknown(),
+        first_pass_readiness=readiness,
+        motion_window=window,
+    )
+
+    pack = build_gemini_clip_analysis_prompt(meta)
+    baseline = build_gemini_clip_analysis_prompt(replace(meta, motion_window=None))
+    assert pack.user_prompt == baseline.user_prompt
+    assert pack.includes_motion_window is False
+
+
+def test_pro_prompt_preserves_motion_window_discriminator_with_trick_checkpoints() -> None:
+    meta = replace(
+        ClipAnalysisMetadata.all_unknown(),
+        user_trick_label="kickflip",
+        motion_window={"start_ms": 100, "end_ms": 367},
+    )
+
+    pack = build_tier_aware_prompt(meta, "pro")
+
+    assert "PRO TIER: TRICK-SPECIFIC ANALYSIS" in pack.user_prompt
+    assert "Approximate motion window" in pack.user_prompt
+    assert pack.includes_motion_window is True
 
 
 def test_prompt_includes_exact_schema_block() -> None:

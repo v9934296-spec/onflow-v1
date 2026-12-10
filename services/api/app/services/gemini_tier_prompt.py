@@ -9,6 +9,8 @@ This does NOT replace gemini_prompt.py — it wraps it.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from app.services.gemini_prompt import (
     ClipAnalysisMetadata,
     GeminiPromptPack,
@@ -64,8 +66,4 @@ Score the quality_signals with these checkpoints in mind — a clean kickflip fl
 matters more to the landing_control and board_control signals than generic "looks stable."
 """
 
-    return GeminiPromptPack(
-        system_prompt=base.system_prompt,
-        user_prompt=enhanced_user_prompt.strip(),
-        response_schema_hint=base.response_schema_hint,
-    )
+    return replace(base, user_prompt=enhanced_user_prompt.strip())

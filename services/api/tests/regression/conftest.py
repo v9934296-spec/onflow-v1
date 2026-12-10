@@ -29,7 +29,7 @@ REGISTRY_PATH = Path(__file__).parent / "fixtures" / "registry.json"
 # Bump this when you have REVIEWED every fixture contract against the new
 # prompt. A mismatch between this and PROMPT_VERSION is intentional friction:
 # it forces a human to confirm the moat still holds after a prompt edit.
-EXPECTED_PROMPT_VERSION = "2026-05-17"
+EXPECTED_PROMPT_VERSION = "2026-12-09"
 
 
 @pytest.fixture(scope="session", autouse=True)

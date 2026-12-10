@@ -55,7 +55,7 @@ def test_complete_upload_records_quota_source(
     monkeypatch.setattr(
         clip_worker,
         "analyze_video_first_pass",
-        lambda _path: {
+        lambda _path, *, enable_motion_window: {
             "video_readable": True,
             "duration_seconds": 4.0,
             "fps": 30.0,
@@ -100,7 +100,9 @@ def test_initiate_does_not_consume_bonus_until_complete(
         "review_summary_base": "ok",
     }
     monkeypatch.setattr(
-        clip_worker, "analyze_video_first_pass", lambda _path: dict(readable)
+        clip_worker,
+        "analyze_video_first_pass",
+        lambda _path, *, enable_motion_window: dict(readable),
     )
     monkeypatch.setenv("ONFLOW_RATE_LIMIT_FREE", "1")
     db = authed_client.app.state.db

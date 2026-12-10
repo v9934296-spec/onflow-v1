@@ -64,7 +64,7 @@ def get_response_schema_hint() -> str:
 }"""
 
 # Format: ISO date. Change only for semantic prompt edits.
-PROMPT_VERSION = "2026-05-17"
+PROMPT_VERSION = "2026-12-09"
 
 
 # System instructions for primary clip analysis.
@@ -203,6 +203,7 @@ class ClipAnalysisMetadata:
     notes: str
     first_pass_readiness: str = "usable"
     technical_quality_summary: str = "none"
+    motion_window: dict[str, int] | None = None
 
     @staticmethod
     def all_unknown() -> ClipAnalysisMetadata:
@@ -230,6 +231,7 @@ class ClipAnalysisMetadata:
         mime_type: str,
         first_pass_readiness: str = "usable",
         technical_quality_summary: str = "none",
+        motion_window: dict[str, int] | None = None,
     ) -> ClipAnalysisMetadata:
         fn = video_path.rsplit("/", 1)[-1].rsplit("\\", 1)[-1] or "unknown"
         dur = f"{duration_seconds:.2f}" if duration_seconds is not None else "unknown"
@@ -256,6 +258,7 @@ class ClipAnalysisMetadata:
             notes=notes_s,
             first_pass_readiness=r,
             technical_quality_summary=tq,
+            motion_window=motion_window,
         )
 
 
@@ -264,6 +267,25 @@ class GeminiPromptPack:
     system_prompt: str
     user_prompt: str
     response_schema_hint: str
+    includes_motion_window: bool = False
+
+
+def _motion_window_user_block(metadata: ClipAnalysisMetadata) -> str:
+    window = metadata.motion_window
+    if metadata.first_pass_readiness != "usable" or window is None:
+        return ""
+    start_ms = window.get("start_ms")
+    end_ms = window.get("end_ms")
+    if type(start_ms) is not int or type(end_ms) is not int or not 0 <= start_ms < end_ms:
+        return ""
+
+    return f"""
+
+Approximate motion window (image change between sampled frames):
+- start_ms: {start_ms}
+- end_ms: {end_ms}
+Use this range as a place to look. It can reflect movement of the camera or anything else in the frame.
+Review the full clip, including the roll-away. Base your feedback on what you can see and ignore the window if it points to unrelated activity. Give event timings only when the footage supports them."""
 
 
 def _expected_mechanics_user_block(metadata: ClipAnalysisMetadata) -> str:
@@ -296,6 +318,7 @@ def build_gemini_clip_analysis_prompt(metadata: ClipAnalysisMetadata) -> GeminiP
     """Single canonical prompt for clip analysis — do not freestyle per route."""
     schema_block = get_response_schema_hint()
     em_block = _expected_mechanics_user_block(metadata)
+    motion_block = _motion_window_user_block(metadata)
     user_prompt = f"""Analyze this skateboard clip for grounded execution feedback.
 
 Important constraints:
@@ -316,7 +339,7 @@ Clip metadata:
 
 Automated video quality pass (frame sampling only — not trick scoring):
 - first_pass_readiness: {metadata.first_pass_readiness}
-- technical signals: {metadata.technical_quality_summary}
+- technical signals: {metadata.technical_quality_summary}{motion_block}
 
 If first_pass_readiness is "limited": you MUST include at least two uncertainty_notes that name specific limits (angle, length, motion, exposure, blur, framing, or distance). Do not write crisp verdicts that ignore those limits. Pull back certainty everywhere the clip is weak.
 
@@ -337,4 +360,5 @@ Return exactly one JSON object matching this schema:
         system_prompt=CLIP_ANALYSIS_SYSTEM_INSTRUCTIONS,
         user_prompt=user_prompt.strip(),
         response_schema_hint=schema_block,
+        includes_motion_window=bool(motion_block),
     )
