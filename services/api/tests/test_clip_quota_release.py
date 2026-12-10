@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -138,7 +139,9 @@ def _readable(monkeypatch: pytest.MonkeyPatch, readiness: str = "usable") -> Non
 
     payload = {**READABLE_FIRST_PASS, "review_readiness": readiness}
     monkeypatch.setattr(
-        clip_worker, "analyze_video_first_pass", lambda _path: dict(payload)
+        clip_worker,
+        "analyze_video_first_pass",
+        lambda _path, *, enable_motion_window: dict(payload),
     )
 
 
@@ -191,7 +194,7 @@ def test_internal_error_releases_the_charge(
 ) -> None:
     from app.services import clip_worker
 
-    def _boom(_path: str) -> dict[str, Any]:
+    def _boom(_path: str, *, enable_motion_window: bool) -> dict[str, Any]:
         raise RuntimeError("first pass exploded")
 
     monkeypatch.setattr(clip_worker, "analyze_video_first_pass", _boom)
@@ -245,6 +248,68 @@ def test_limited_analysis_keeps_the_charge(
     assert job is not None
     assert job.quota_source == "monthly"
     assert client.app.state.repo.count_monthly_free_jobs(user_id) == 1
+
+
+@pytest.mark.parametrize(
+    ("enable_motion_window", "readiness", "window", "includes_motion_window"),
+    [
+        pytest.param(None, "usable", {"start_ms": 0, "end_ms": 600}, False, id="default-off"),
+        pytest.param(True, "usable", {"start_ms": 0, "end_ms": 600}, True, id="usable-window"),
+        pytest.param(True, "limited", {"start_ms": 0, "end_ms": 600}, False, id="limited-clip"),
+        pytest.param(True, "usable", None, False, id="no-window"),
+    ],
+)
+def test_worker_gates_motion_window_in_prompt_and_cache(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    enable_motion_window: bool | None,
+    readiness: str,
+    window: dict[str, int] | None,
+    includes_motion_window: bool,
+) -> None:
+    from app.core.config import get_settings
+    from app.schemas.gemini_analysis import GeminiClipAnalysis
+    from app.services import clip_worker
+    from tests.test_gemini_prompt_pack import SAMPLE_GOOD
+
+    if enable_motion_window is None:
+        monkeypatch.delenv("ONFLOW_ENABLE_MOTION_WINDOW", raising=False)
+    else:
+        monkeypatch.setenv("ONFLOW_ENABLE_MOTION_WINDOW", "1")
+    get_settings.cache_clear()
+
+    def _first_pass(_path: str, *, enable_motion_window: bool) -> dict[str, Any]:
+        first_pass_flags.append(enable_motion_window)
+        return {
+            **READABLE_FIRST_PASS,
+            "review_readiness": readiness,
+            "motion_window": window,
+        }
+
+    first_pass_flags: list[bool] = []
+    provider = AsyncMock(return_value=GeminiClipAnalysis.model_validate(SAMPLE_GOOD))
+    cache_get = AsyncMock(return_value=None)
+    cache_set = AsyncMock()
+    monkeypatch.setattr(clip_worker, "analyze_video_first_pass", _first_pass)
+    monkeypatch.setattr(clip_worker, "analyze_clip_with_gemini", provider)
+    monkeypatch.setattr(clip_worker, "_gemini_cache_get", cache_get)
+    monkeypatch.setattr(clip_worker, "_gemini_cache_set", cache_set)
+
+    _, headers = _free_user(client, "motion-window@onflow.test")
+    clip_id = _submit(client, headers)
+    terminal = wait_for_terminal_job(client, clip_id, headers)
+
+    assert terminal["status"] == "completed", terminal
+    assert terminal["result"]["review_readiness"] == readiness
+    assert "motion_window" not in terminal["result"]
+    assert first_pass_flags == [bool(enable_motion_window)]
+    provider.assert_awaited_once()
+    pack = provider.await_args.kwargs["prompt_pack_override"]
+    assert ("Approximate motion window" in pack.user_prompt) is includes_motion_window
+    cache_get.assert_awaited_once()
+    cache_set.assert_awaited_once()
+    assert cache_get.await_args.kwargs["includes_motion_window"] is includes_motion_window
+    assert cache_set.await_args.kwargs["includes_motion_window"] is includes_motion_window
 
 
 def test_released_bonus_credit_is_returned_to_the_user(

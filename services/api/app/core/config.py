@@ -128,6 +128,7 @@ class Settings(BaseSettings):
     # (review_method=provider_disabled, readiness insufficient, quota released).
     # This is the single integration point for turning a review provider back on.
     analysis_providers_enabled: bool = False
+    enable_motion_window: bool = False
 
     # Gemini — required for completed clip jobs when providers are enabled.
     # Tier selection is centralized in ``app.core.tiers.resolve_gemini_model_for_tier``.

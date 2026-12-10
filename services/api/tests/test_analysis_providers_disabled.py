@@ -32,7 +32,7 @@ def providers_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         clip_worker,
         "analyze_video_first_pass",
-        lambda _path: {**READABLE_FIRST_PASS, "review_readiness": "usable"},
+        lambda _path, *, enable_motion_window: {**READABLE_FIRST_PASS, "review_readiness": "usable"},
     )
 
 
@@ -146,7 +146,7 @@ def test_retry_after_failed_job_does_not_charge_twice(
 
     calls = {"n": 0}
 
-    def _flaky_first_pass(_path: str) -> dict[str, Any]:
+    def _flaky_first_pass(_path: str, *, enable_motion_window: bool) -> dict[str, Any]:
         calls["n"] += 1
         if calls["n"] == 1:
             raise RuntimeError("transient worker failure")

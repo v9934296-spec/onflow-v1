@@ -47,7 +47,7 @@ from app.services.gemini_clip_analyzer import (
     guess_clip_mime,
 )
 from app.services.gemini_prompt_tier import build_tier_aware_prompt
-from app.services.gemini_prompt import ClipAnalysisMetadata
+from app.services.gemini_prompt import PROMPT_VERSION, ClipAnalysisMetadata
 from app.services.gemini_reviewer import GeminiReviewer
 from app.services.landing_status import resolve_landed_status
 from app.services.line_matching import record_matching_line_attempts
@@ -105,12 +105,13 @@ async def _get_async_redis() -> object | None:
         return None
 
 
-def _gemini_cache_key(content_sha256: str, tier: str) -> str:
-    return f"onflow:gemini:{content_sha256}:{tier or 'free'}"
+def _gemini_cache_key(content_sha256: str, tier: str, *, includes_motion_window: bool) -> str:
+    hint_mode = "hint" if includes_motion_window else "no-hint"
+    return f"onflow:gemini:{PROMPT_VERSION}:{content_sha256}:{tier or 'free'}:{hint_mode}"
 
 
 async def _gemini_cache_get(
-    content_sha256: str, tier: str
+    content_sha256: str, tier: str, *, includes_motion_window: bool
 ) -> GeminiClipAnalysis | None:
     if not content_sha256:
         return None
@@ -118,7 +119,8 @@ async def _gemini_cache_get(
     if r is None:
         return None
     try:
-        raw = await r.get(_gemini_cache_key(content_sha256, tier))  # type: ignore[attr-defined]
+        key = _gemini_cache_key(content_sha256, tier, includes_motion_window=includes_motion_window)
+        raw = await r.get(key)  # type: ignore[attr-defined]
         if not raw:
             return None
         return GeminiClipAnalysis.model_validate_json(raw)
@@ -127,7 +129,7 @@ async def _gemini_cache_get(
 
 
 async def _gemini_cache_set(
-    content_sha256: str, tier: str, analysis: GeminiClipAnalysis
+    content_sha256: str, tier: str, analysis: GeminiClipAnalysis, *, includes_motion_window: bool
 ) -> None:
     if not content_sha256:
         return
@@ -136,7 +138,7 @@ async def _gemini_cache_set(
         return
     try:
         await r.set(  # type: ignore[attr-defined]
-            _gemini_cache_key(content_sha256, tier),
+            _gemini_cache_key(content_sha256, tier, includes_motion_window=includes_motion_window),
             analysis.model_dump_json(),
             ex=_GEMINI_CACHE_TTL_SECONDS,
         )
@@ -584,7 +586,9 @@ async def run_clip_job(
                 await _cleanup_upload(file_path, storage_key)
                 return
 
-            first = analyze_video_first_pass(file_path)
+            settings = get_settings()
+            enable_motion_window = settings.enable_motion_window
+            first = analyze_video_first_pass(file_path, enable_motion_window=enable_motion_window)
             logger.info(
                 "event=clip_job_file_validated video_readable=%s",
                 first.get("video_readable"),
@@ -621,6 +625,7 @@ async def run_clip_job(
                 mime_type=guess_clip_mime(file_path),
                 first_pass_readiness=str(first.get("review_readiness") or "usable"),
                 technical_quality_summary=_technical_quality_summary(first),
+                motion_window=first.get("motion_window") if enable_motion_window else None,
             )
             profile_ctx = analysis_context_line(
                 identity_repository_for_worker().get_skater_profile(job.user_id)
@@ -635,7 +640,6 @@ async def run_clip_job(
                 )
                 cam = _replace(cam, notes=notes)
 
-            settings = get_settings()
             if not settings.analysis_providers_enabled:
                 # Launch configuration: no Gemini / Twelve Labs call. Complete honestly
                 # with OpenCV checks only; finalize releases the quota (insufficient).
@@ -673,7 +677,9 @@ async def run_clip_job(
 
             content_sha256 = str(meta.get("content_sha256") or "")
             cached_analysis: GeminiClipAnalysis | None = None
-            cached_analysis = await _gemini_cache_get(content_sha256, tier_norm)
+            cached_analysis = await _gemini_cache_get(
+                content_sha256, tier_norm, includes_motion_window=pack.includes_motion_window
+            )
 
             t_main = time.time()
             if cached_analysis is not None:
@@ -729,7 +735,9 @@ async def run_clip_job(
                     )
                     return
 
-                await _gemini_cache_set(content_sha256, tier_norm, gemini)
+                await _gemini_cache_set(
+                    content_sha256, tier_norm, gemini, includes_motion_window=pack.includes_motion_window
+                )
                 record_gemini_call(main_model)
             _main_duration_ms = round((time.time() - t_main) * 1000)
             logger.info(

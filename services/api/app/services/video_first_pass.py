@@ -6,6 +6,8 @@ simple motion / brightness heuristics. All outputs are tied to what we actually 
 """
 from __future__ import annotations
 
+import math
+from collections.abc import Sequence
 from typing import Any, Literal
 
 import cv2
@@ -59,7 +61,39 @@ def _normalize_readiness(
     return "usable"
 
 
-def analyze_video_first_pass(file_path: str) -> dict[str, Any]:
+def _extract_motion_window(
+    sample_frame_indices: Sequence[int],
+    motion_deltas: Sequence[float],
+    fps: float | None,
+) -> dict[str, int] | None:
+    """Bound the strongest sampled image change in approximate clip time."""
+    try:
+        if len(sample_frame_indices) < 4 or len(motion_deltas) != len(sample_frame_indices) - 1:
+            return None
+        if fps is None or not math.isfinite(fps) or fps <= 0:
+            return None
+
+        peak_index, peak_delta = max(enumerate(motion_deltas), key=lambda item: item[1])
+        if not math.isfinite(peak_delta) or peak_delta < MOTION_THRESHOLD * 1.5:
+            return None
+
+        start_frame = sample_frame_indices[peak_index]
+        end_frame = sample_frame_indices[peak_index + 1]
+        if not 0 <= start_frame < end_frame:
+            return None
+
+        return {
+            "start_ms": math.floor(start_frame * 1000 / fps),
+            "end_ms": math.ceil(end_frame * 1000 / fps),
+        }
+    except Exception:
+        # This optional hint must never interrupt the existing quality pass.
+        return None
+
+
+def analyze_video_first_pass(
+    file_path: str, *, enable_motion_window: bool = False
+) -> dict[str, Any]:
     """
     Inspect an on-disk video file. Returns a dict used to build the public API result.
     """
@@ -106,10 +140,11 @@ def analyze_video_first_pass(file_path: str) -> dict[str, Any]:
 
         n = len(grays)
         if n <= MAX_SAMPLES:
+            sample_frame_indices = list(range(n))
             sampled = grays
         else:
-            idxs = np.linspace(0, n - 1, num=MAX_SAMPLES, dtype=int)
-            sampled = [grays[int(i)] for i in idxs]
+            sample_frame_indices = np.linspace(0, n - 1, num=MAX_SAMPLES, dtype=int).tolist()
+            sampled = [grays[i] for i in sample_frame_indices]
 
         frames_sampled = len(sampled)
         mean_brightness = float(np.mean(sampled[-1])) / 255.0
@@ -120,8 +155,8 @@ def analyze_video_first_pass(file_path: str) -> dict[str, Any]:
             laplacian_vars.append(float(lap.var()))
         laplacian_var_mean = float(np.mean(laplacian_vars)) if laplacian_vars else None
 
+        deltas: list[float] = []
         if frames_sampled >= 2:
-            deltas: list[float] = []
             for a, b in zip(sampled[:-1], sampled[1:]):
                 deltas.append(float(np.mean(cv2.absdiff(a, b))))
             mean_delta = float(np.mean(deltas)) if deltas else 0.0
@@ -163,6 +198,13 @@ def analyze_video_first_pass(file_path: str) -> dict[str, Any]:
 
         review_summary_base = _summary_for_readiness(readiness, motion_detected, mean_brightness)
 
+        motion_window = None
+        if enable_motion_window:
+            try:
+                motion_window = _extract_motion_window(sample_frame_indices, deltas, fps)
+            except Exception:
+                logger.debug("video_first_pass: optional motion window failed", exc_info=True)
+
         return {
             "video_readable": True,
             "duration_seconds": duration_seconds,
@@ -170,6 +212,7 @@ def analyze_video_first_pass(file_path: str) -> dict[str, Any]:
             "frame_count_estimated": frame_count_prop,
             "frames_sampled": frames_sampled,
             "motion_detected": motion_detected,
+            "motion_window": motion_window,
             "mean_brightness_0_1": mean_brightness,
             "laplacian_var_mean": laplacian_var_mean,
             "review_readiness": readiness,
@@ -189,6 +232,7 @@ def _unreadable_outcome() -> dict[str, Any]:
         "frame_count_estimated": None,
         "frames_sampled": 0,
         "motion_detected": False,
+        "motion_window": None,
         "mean_brightness_0_1": None,
         "laplacian_var_mean": None,
         "review_readiness": "insufficient",

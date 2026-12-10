@@ -35,7 +35,7 @@ def test_clip_submission_monthly_quota_exceeded_returns_429(
     monkeypatch.setattr(
         clip_worker,
         "analyze_video_first_pass",
-        lambda _path: {
+        lambda _path, *, enable_motion_window: {
             "video_readable": True,
             "duration_seconds": 4.0,
             "fps": 30.0,
