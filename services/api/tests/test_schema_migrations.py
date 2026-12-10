@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+from alembic import command
+from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
@@ -34,6 +37,30 @@ def test_no_runtime_migration_helpers_in_database_module() -> None:
 def test_alembic_has_single_head_revision() -> None:
     heads = _script().get_heads()
     assert len(heads) == 1, f"Alembic must have exactly one head revision, found: {heads}"
+
+
+def test_alembic_bootstraps_empty_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlmodel import SQLModel
+
+    url = f"sqlite:///{tmp_path / 'empty.db'}"
+    monkeypatch.setenv("ONFLOW_DATABASE_URL", url)
+    config = Config()
+    config.set_main_option("script_location", str(_API_ROOT / "migrations"))
+
+    command.upgrade(config, "head")
+    command.upgrade(config, "head")
+
+    engine = create_engine(url)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
+            _script().get_current_head()
+        )
+        schema = inspect(connection)
+        for name, table in SQLModel.metadata.tables.items():
+            assert set(table.columns.keys()) <= {column["name"] for column in schema.get_columns(name)}
+    engine.dispose()
 
 
 def test_revision_ids_fit_supported_version_num_width() -> None:

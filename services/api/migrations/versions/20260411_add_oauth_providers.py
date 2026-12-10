@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 from alembic import op
+from migrations.legacy_base import create_legacy_base
 
 revision = "add_oauth_providers"
 down_revision = None
@@ -19,12 +20,11 @@ depends_on = None
 def upgrade() -> None:
     conn = op.get_bind()
     insp = sa.inspect(conn)
+    if not (set(insp.get_table_names()) - {"alembic_version"}):
+        create_legacy_base()
+        insp = sa.inspect(conn)
     if not insp.has_table("users"):
-        # No migration in this chain creates `users` from empty — it was written
-        # assuming create_db_tables() had already run once. On a genuinely new
-        # database this no-ops instead of failing here, but a later migration
-        # (e.g. an index on clip_jobs) will still fail. See ops checklist
-        # "Bootstrapping a genuinely new environment" / remediation-log Entry 10.
+        # Preserve the handling of existing, partially initialized schemas.
         return
     cols = {c["name"] for c in insp.get_columns("users")}
 
