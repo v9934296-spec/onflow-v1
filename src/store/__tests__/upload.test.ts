@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutboxRow } from "../../domain/models";
 import { mintClipId, mintLocalId, mintTrickId, mintUserId } from "../../domain/mappers/ids";
 
+const inspectVideo = vi.hoisted(() => vi.fn());
+vi.mock("../inspectVideo", () => ({ inspectVideo }));
 const owner = vi.hoisted(() => ({ userId: "user-1" }));
 vi.mock("../authStore", () => ({ useAuthStore: { getState: () => owner } }));
 
@@ -73,6 +75,7 @@ const initiated = (clipId: string) => ({
 beforeEach(() => {
   owner.userId = "user-1";
   rows.clear();
+  inspectVideo.mockResolvedValue({ width: 1280, height: 720, duration: 5.8 });
   vi.clearAllMocks();
 });
 
@@ -87,6 +90,7 @@ describe("upload pipeline (v1 → services/api contract)", () => {
     expect(api.initiateUpload).toHaveBeenCalledWith(
       expect.objectContaining({
         clientHintTrickId: "kickflip",
+        widthPx: 1280, heightPx: 720, durationSeconds: 5.8,
         stance: "switch",
         contentType: "video/quicktime",
         sizeBytes: 4_000,
@@ -302,4 +306,13 @@ describe("upload pipeline (v1 → services/api contract)", () => {
     await retryOutboxRow("local-1");
     expect(api.initiateUpload).toHaveBeenCalledOnce();
   });
+});
+
+it("blocks unreadable or overlong files before initiate even with stale metadata", async () => {
+  inspectVideo.mockResolvedValueOnce(null).mockResolvedValueOnce({ width: 1280, height: 720, duration: 31 });
+  for (const errorKind of ["clip_unreadable", "clip_too_long"]) {
+    rows.set("local-1", row({}));
+    expect(await runOutboxRow("local-1")).toMatchObject({ state: "failed_permanent", errorKind });
+  }
+  expect(api.initiateUpload).not.toHaveBeenCalled();
 });

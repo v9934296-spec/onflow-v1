@@ -10,6 +10,7 @@ import {
   retryFrom,
   toCatalogErrorKind,
 } from "../domain/outbox";
+import { inspectVideo } from "./inspectVideo";
 import { stanceWire } from "../domain/tricks";
 import { compressionContract } from "../domain/compression";
 import { getOutbox, listRecoverable, upsertOutbox } from "./outbox";
@@ -51,6 +52,13 @@ const PIPELINE_STATES = new Set([
 ]);
 
 function rejectIfOverCeiling(row: OutboxRow): OutboxRow | null {
+  if (row.mimeType !== "video/mp4" && row.mimeType !== "video/quicktime") {
+    return withPermanent(row, "clip_unsupported_type");
+  }
+  if (!Number.isFinite(row.durationSeconds) || row.durationSeconds <= 0 ||
+      !Number.isSafeInteger(row.sizeBytes) || row.sizeBytes <= 0) {
+    return withPermanent(row, "clip_unreadable");
+  }
   if (row.durationSeconds > compressionContract.maxDurationSeconds) {
     return { ...row, state: "failed_permanent", errorKind: "clip_too_long" };
   }
@@ -140,12 +148,19 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
   let row: OutboxRow = { ...existing, state: "presigning", errorKind: null };
   await persistActive(row);
 
+  const video = await inspectVideo(row.localUri);
+  if (!video || video.duration > compressionContract.maxDurationSeconds) {
+    const failed = withPermanent(row, video ? "clip_too_long" : "clip_unreadable");
+    await persistActive(failed);
+    return failed;
+  }
+  row = { ...row, durationSeconds: video.duration };
   await assertActive(row);
   const initiated = await initiateUpload({
     sessionId: row.sessionId ?? undefined,
     durationSeconds: row.durationSeconds,
-    widthPx: compressionContract.longEdgePx,
-    heightPx: compressionContract.longEdgePx,
+    widthPx: video.width,
+    heightPx: video.height,
     contentType: row.mimeType,
     sizeBytes: row.sizeBytes,
     capturedAt: row.capturedAt,
