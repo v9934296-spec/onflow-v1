@@ -69,4 +69,27 @@ describe("auth store", () => {
     expect(clearSession).toHaveBeenCalled();
     expect(useAuthStore.getState().phase).toBe("signed_out");
   });
+
+  it("does not adopt a token belonging to a different account", async () => {
+    loadSession.mockResolvedValue({ token: "t", userId: "u1" });
+    fetchMe.mockResolvedValue({ ok: true, data: { user_id: "u2" } });
+    const { useAuthStore } = await import("../authStore");
+    await useAuthStore.getState().hydrate();
+    expect(clearSession).toHaveBeenCalled();
+    expect(useAuthStore.getState().userId).toBeNull();
+  });
+
+  it("drops projections immediately and clears private reads and attempt timers on sign-out", async () => {
+    const { useAuthStore } = await import("../authStore");
+    const { queryClient } = await import("../queryClient");
+    const { useSessionAttemptsStore } = await import("../sessionAttempts");
+    useAuthStore.setState({ phase: "signed_in", userId: "u1" });
+    useSessionAttemptsStore.setState({ userId: "u1", sessionId: "session" });
+    queryClient.setQueryData(["result", "clip"], { status: "completed" });
+    const exit = useAuthStore.getState().signOut();
+    expect(useAuthStore.getState().userId).toBeNull();
+    await exit;
+    expect(useSessionAttemptsStore.getState().userId).toBeNull();
+    expect(queryClient.getQueryData(["result", "clip"])).toBeUndefined();
+  });
 });

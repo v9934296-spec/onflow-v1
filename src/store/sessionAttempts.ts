@@ -79,6 +79,14 @@ function applyQueue(
 let flushing = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
+export function resetSessionAttempts(): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  useSessionAttemptsStore.setState({
+    userId: null, sessionId: null, confirmed: [], pending: [], queue: [], loading: false,
+  });
+}
+
 function scheduleRetry(userId: string, rows: readonly AttemptQueueRow[]): void {
   if (retryTimer) clearTimeout(retryTimer);
   const at = earliestRetryAt(rows);
@@ -106,7 +114,7 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
       sessionId,
       queue,
       pending: liveAttempts(queue),
-      confirmed: switchedSession ? [] : get().confirmed,
+      confirmed: switchedUser || switchedSession ? [] : get().confirmed,
       loading: sessionId != null,
     });
     if (sessionId) {
@@ -175,6 +183,7 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
       if (moved.length > 0) set({ confirmed: mergeAttempts(get().confirmed, moved) });
       if ([...rejected.values()].some((reason) => reason !== "duplicate_in_batch") && sessionId) {
         const refreshed = await fetchSessionAttempts(sessionId);
+        if (get().userId !== userId) return;
         if (refreshed.ok && get().sessionId === sessionId) set({ confirmed: refreshed.data });
       }
       scheduleRetry(userId, next);
@@ -184,6 +193,7 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
   },
 
   retryDead: async (userId, idempotencyKey) => {
+    if (userId !== get().userId) return;
     const next = get().queue.map((row) => {
       if (row.state !== "dead") return row;
       if (idempotencyKey && row.idempotencyKey !== idempotencyKey) return row;
@@ -194,6 +204,7 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
   },
 
   dismissDead: (userId, idempotencyKey) => {
+    if (userId !== get().userId) return;
     applyQueue(
       set,
       userId,

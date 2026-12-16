@@ -5,7 +5,7 @@ vi.mock("../config", () => ({
   getApiBaseUrl: () => "https://api.onflow.test",
 }));
 
-import { apiRequest } from "../client";
+import { apiRequest, setTokenProvider, setUnauthorizedHandler } from "../client";
 
 function failure(status: number, detail: string) {
   return {
@@ -50,4 +50,17 @@ describe("structured API quota and throttle errors", () => {
     });
     vi.unstubAllGlobals();
   });
+});
+
+it("ignores a stale 401 after an account switch", async () => {
+  const logout = vi.fn();
+  setUnauthorizedHandler(logout);
+  setTokenProvider(async () => "first");
+  vi.stubGlobal("fetch", vi.fn(async () => {
+    setTokenProvider(async () => "second");
+    return failure(401, "expired");
+  }));
+  expect(await apiRequest("/api/v1/account/me")).toEqual({ ok: false, error: { kind: "cancelled" } });
+  expect(logout).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
 });

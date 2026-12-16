@@ -3,6 +3,15 @@ import { loadSession, clearSession, saveSession } from "./secureSession";
 import { setTokenProvider, setUnauthorizedHandler } from "../api/client";
 import { fetchMe, signInWithApple } from "../api/endpoints";
 
+import { queryClient } from "./queryClient";
+
+function bindAccount(userId: string) {
+  setTokenProvider(async () => {
+    const session = await loadSession();
+    return session?.userId === userId ? session.token : null;
+  });
+}
+
 interface AuthSlice {
   phase: "loading" | "signed_out" | "signed_in";
   userId: string | null;
@@ -15,9 +24,9 @@ export const useAuthStore = create<AuthSlice>((set, get) => ({
   phase: "loading",
   userId: null,
   hydrate: async () => {
-    setTokenProvider(async () => (await loadSession())?.token ?? null);
+    setTokenProvider(async () => null);
     setUnauthorizedHandler(() => {
-      void get().signOut();
+      if (get().phase === "signed_in") void get().signOut();
     });
     const session = await loadSession();
     if (!session) {
@@ -26,7 +35,12 @@ export const useAuthStore = create<AuthSlice>((set, get) => ({
       set({ phase: "signed_out", userId: null });
       return;
     }
+    bindAccount(session.userId);
     const me = await fetchMe();
+    if (me.ok && me.data.user_id !== session.userId) {
+      await get().signOut();
+      return;
+    }
     if (!me.ok) {
       if (me.error.kind === "unauthorized") {
         await clearSession();
@@ -52,6 +66,7 @@ export const useAuthStore = create<AuthSlice>((set, get) => ({
     const res = await signInWithApple(idToken);
     if (!res.ok) return false;
     await saveSession(res.data.token, res.data.user_id);
+    bindAccount(res.data.user_id);
     set({ phase: "signed_in", userId: res.data.user_id });
     const { useSessionStore } = await import("./sessionStore");
     useSessionStore.getState().hydrateFromKv();
@@ -59,6 +74,11 @@ export const useAuthStore = create<AuthSlice>((set, get) => ({
   },
   signOut: async () => {
     const previous = get().userId;
+    setTokenProvider(async () => null);
+    set({ phase: "loading", userId: null });
+    queryClient.clear();
+    const { resetSessionAttempts } = await import("./sessionAttempts");
+    resetSessionAttempts();
     await clearSession();
     if (previous) {
       const { useSkaterProfileStore } = await import("./skaterProfileStore");

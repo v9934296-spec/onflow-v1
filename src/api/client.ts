@@ -64,14 +64,17 @@ export async function apiRequest<T>(
     return fail({ kind: "configuration" });
   }
 
+  const provider = tokenProvider;
   const method = options.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.json !== undefined) {
     headers["Content-Type"] = "application/json";
   }
   if (options.auth !== false) {
-    const token = await tokenProvider();
-    if (token) headers.Authorization = `Bearer ${token}`;
+    const token = await provider();
+    if (provider !== tokenProvider) return fail({ kind: "cancelled" });
+    if (!token) return fail({ kind: "unauthorized" });
+    headers.Authorization = `Bearer ${token}`;
   }
 
   const controller = new AbortController();
@@ -91,6 +94,8 @@ export async function apiRequest<T>(
     const retryAfter = parseRetryAfter(res.headers.get("Retry-After"));
     let body: unknown = null;
     const text = await res.text();
+    // Old responses, especially 401s, cannot affect a later sign-in.
+    if (options.auth !== false && provider !== tokenProvider) return fail({ kind: "cancelled" });
     if (text.trim()) {
       try {
         const parsed: unknown = JSON.parse(text);
@@ -101,7 +106,7 @@ export async function apiRequest<T>(
     }
     if (!res.ok) {
       const error = classify(res.status, body, retryAfter);
-      if (error.kind === "unauthorized") onUnauthorized();
+      if (options.auth !== false && error.kind === "unauthorized") onUnauthorized();
       return fail(error);
     }
     return ok(body as T);
