@@ -51,3 +51,21 @@ describe("structured API quota and throttle errors", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("clip upload conflicts", () => {
+  it.each([
+    ["Clip upload already completed.", "clip_upload_already_completed"],
+    ["session_end_upload_window_expired", "session_end_upload_window_expired"],
+    ["capture_after_session_end", "capture_after_session_end"],
+    ["Unknown conflict.", undefined],
+  ])("keeps %s distinct", async (detail, code) => {
+    vi.stubGlobal("fetch", vi.fn(async () => failure(409, detail)));
+    try {
+      const result = await apiRequest("/api/v1/clips/clip1/complete-upload", { auth: false });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.code).toBe(code);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

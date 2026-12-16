@@ -64,11 +64,11 @@ function AuthGate({ children }: { children: ReactNode }) {
 
   // Everything the phone owes the server is retried on sign-in and every foreground.
   useEffect(() => {
-    if (phase !== "signed_in") return;
+    if (phase !== "signed_in" || !userId) return;
     const settle = () => {
       const current = useAuthStore.getState().userId;
-      if (!current) return;
-      void reconcileOwnedWork(current);
+      if (current !== userId) return;
+      void reconcileOwnedWork(userId);
     };
     settle();
     const sub = AppState.addEventListener("change", (next) => {
@@ -77,12 +77,12 @@ function AuthGate({ children }: { children: ReactNode }) {
       const current = useAuthStore.getState().userId;
       if (current && useSkaterProfileStore.getState().status !== "loaded") void loadProfile(current);
     });
-    const stopNet = subscribeReconcileTriggers(settle);
+    const stopNet = subscribeReconcileTriggers(userId, settle);
     return () => {
       sub.remove();
       stopNet();
     };
-  }, [phase, loadProfile]);
+  }, [phase, userId, loadProfile]);
 
   const route = resolveEntryRoute({ phase, profileStatus, completed });
 

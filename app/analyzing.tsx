@@ -11,7 +11,7 @@ import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { getOutbox } from "@/store/outbox";
 import { pollJob, retryOutboxRow, runOutboxRow } from "@/store/upload";
 import { queryClient } from "@/store/queryClient";
-import { analyzingFailureKind, analyzingPhase, isTerminal, progressFraction } from "@/domain/outbox";
+import { analyzingFailureKind, analyzingPhase, canAutoRetry, isTerminal, progressFraction } from "@/domain/outbox";
 import type { AnalysisResult, OutboxRow } from "@/domain/models";
 import { asErrorKind, type ErrorKind } from "@/ui/copy/errors";
 
@@ -35,7 +35,7 @@ export default function AnalyzingScreen() {
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout> | null = null;
 
-    const tick = async () => {
+    const checkProgress = async () => {
       const current = await getOutbox(localId);
       if (cancelled || !current) return;
       setRow(current);
@@ -45,9 +45,7 @@ export default function AnalyzingScreen() {
         return;
       }
 
-      if (current.state === "failed_permanent" || current.state === "failed_retryable") {
-        return;
-      }
+      if (current.state === "failed_permanent") return;
 
       if (
         current.state === "pending" ||
@@ -96,8 +94,7 @@ export default function AnalyzingScreen() {
         router.replace(`/result?clipId=${latest.clipId}&localId=${localId}`);
         return;
       }
-      if (latest && isTerminal(latest)) return;
-      if (latest?.state === "failed_retryable") return;
+      if (latest && (isTerminal(latest) || (latest.state === "failed_retryable" && !canAutoRetry(latest)))) return;
       // Never report a failed review just because Gemini/queue is slow.
       // Continue polling while the screen is open, with slower checks over time.
       const elapsed = Date.now() - started;
@@ -105,9 +102,18 @@ export default function AnalyzingScreen() {
       timer = setTimeout(() => void tick(), delay);
     };
 
+    let checking = false;
+    const tick = async () => {
+      if (checking || cancelled) return;
+      checking = true;
+      try { await checkProgress(); } finally { checking = false; }
+    };
     void tick();
     const app = AppState.addEventListener("change", (next) => {
-      if (next === "active") void tick();
+      if (next === "active") {
+        if (timer) clearTimeout(timer);
+        void tick();
+      }
     });
     return () => {
       cancelled = true;
@@ -136,6 +142,10 @@ export default function AnalyzingScreen() {
       failureKind === "tier_gate"
     ) {
       router.replace("/paywall");
+      return;
+    }
+    if (failureKind === "capture_after_session_end" || failureKind === "session_end_upload_window_expired") {
+      router.replace("/(tabs)/history");
       return;
     }
     if (failureKind === "auth_expired") {

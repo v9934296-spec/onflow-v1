@@ -100,8 +100,13 @@ export const errorCopy: Record<ErrorKind, ErrorCopy> = {
   },
   capture_after_session_end: {
     title: "Filmed after the session ended",
-    body: "This clip was filmed after the session closed, so it needs a session of its own.",
-    primaryAction: "Choose a session",
+    body: "This clip was filmed after the session closed. The local clip is still in your History.",
+    primaryAction: "Open History",
+  },
+  session_end_upload_window_expired: {
+    title: "Upload window ended",
+    body: "This session is too old to finish uploading. The local clip is still in your History.",
+    primaryAction: "Open History",
   },
   attempt_conflict: {
     title: "Already recorded",

@@ -7,6 +7,9 @@ function fail(message) {
   process.exitCode = 1;
 }
 
+// Pin the intended origin rather than accepting any HTTPS deployment.
+const releaseApiOrigin = "https://onflow-v1-production.up.railway.app";
+
 const eas = JSON.parse(readFileSync("eas.json", "utf8"));
 const profiles = eas.build ?? {};
 const simulator = profiles.preview;
@@ -23,7 +26,9 @@ for (const [name, profile] of [["preview", simulator], ["device-preview", device
   const url = String(profile?.env?.EXPO_PUBLIC_API_URL ?? "");
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== "https:") fail(`${name} EXPO_PUBLIC_API_URL must be HTTPS.`);
+    if (url !== releaseApiOrigin || parsed.origin !== releaseApiOrigin) {
+      fail(`${name} EXPO_PUBLIC_API_URL must be exactly ${releaseApiOrigin}.`);
+    }
   } catch {
     fail(`${name} is missing a valid EXPO_PUBLIC_API_URL.`);
   }

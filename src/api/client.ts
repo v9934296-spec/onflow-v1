@@ -23,9 +23,13 @@ function parseRetryAfter(header: string | null): number | undefined {
   return Math.max(0, Math.ceil((date - Date.now()) / 1000));
 }
 
-function structuredCode(body: unknown): string | undefined {
+function structuredCode(status: number, body: unknown): string | undefined {
   if (!body || typeof body !== "object") return undefined;
   const record = body as Record<string, unknown>;
+  // Compatibility with the deployed API's one legacy conflict message.
+  if (status === 409 && record.detail === "Clip upload already completed.") {
+    return "clip_upload_already_completed";
+  }
   if (typeof record.detail === "string" && !record.detail.includes(" ")) {
     return record.detail;
   }
@@ -34,7 +38,7 @@ function structuredCode(body: unknown): string | undefined {
 }
 
 function classify(status: number, body: unknown, retryAfter?: number): ApiError {
-  const code = structuredCode(body);
+  const code = structuredCode(status, body);
   if (status === 401) return { kind: "unauthorized", status, code };
   if (status === 429) {
     return { kind: code === "quota_exhausted" ? "quota" : "rate_limited", status, code, retryAfterSeconds: retryAfter };

@@ -25,7 +25,8 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../api/endpoints", () => api);
 
-import { retryOutboxRow, runOutboxRow, setOutboxOutcome } from "../upload";
+import { nextOutboxRetryDelay } from "../../domain/outbox";
+import { drainRecoverable, retryOutboxRow, runOutboxRow, setOutboxOutcome } from "../upload";
 
 function row(partial: Partial<OutboxRow>): OutboxRow {
   return {
@@ -241,4 +242,52 @@ describe("upload pipeline (v1 → services/api contract)", () => {
     expect(result?.errorKind).toBe("rate_limited");
   });
 
+});
+
+describe("beta upload recovery", () => {
+  it.each([
+    ["session_end_upload_window_expired", "session_end_upload_window_expired"],
+    ["capture_after_session_end", "capture_after_session_end"],
+    [undefined, "contract_error"],
+  ])("keeps the saved clip and displays completion conflict %s", async (code, expected) => {
+    const original = row({ clipId: mintClipId("clip-ended"), state: "requesting_analysis" });
+    rows.set("local-1", original);
+    api.completeUpload.mockResolvedValue({ ok: false, error: { status: 409, kind: "client", code } });
+    const result = await runOutboxRow("local-1");
+    expect(result).toMatchObject({
+      state: "failed_permanent", errorKind: expected,
+      localUri: original.localUri, clipId: original.clipId,
+    });
+    expect(api.fetchClipJob).not.toHaveBeenCalled();
+  });
+
+  it("accepts only the known already-completed conflict", async () => {
+    rows.set("local-1", row({ clipId: mintClipId("clip-complete"), state: "requesting_analysis" }));
+    api.completeUpload.mockResolvedValue({
+      ok: false, error: { status: 409, kind: "client", code: "clip_upload_already_completed" },
+    });
+    expect((await runOutboxRow("local-1"))?.state).toBe("analyzing");
+    expect(api.initiateUpload).not.toHaveBeenCalled();
+  });
+
+  it("wakes after backoff and resumes the same clip, without starting a new one", async () => {
+    const now = Date.now();
+    const pending = row({
+      clipId: mintClipId("clip-backoff"), state: "failed_retryable",
+      bytesUploaded: 0, attemptCount: 1, nextRetryAt: new Date(now + 10_000).toISOString(),
+    });
+    rows.set("local-1", pending);
+    expect(nextOutboxRetryDelay([pending], now)).toBe(10_000);
+    expect(nextOutboxRetryDelay([{ ...pending, attemptCount: 6 }], now)).toBeNull();
+    await drainRecoverable(pending.ownerUserId);
+    expect(api.refreshUpload).not.toHaveBeenCalled();
+    rows.set("local-1", { ...pending, nextRetryAt: new Date(now - 1).toISOString() });
+    api.refreshUpload.mockResolvedValue(initiated("clip-backoff"));
+    api.completeUpload.mockResolvedValue({ ok: true, data: {} });
+    await drainRecoverable(pending.ownerUserId);
+    expect(api.refreshUpload).toHaveBeenCalledWith("clip-backoff");
+    expect(api.completeUpload).toHaveBeenCalledTimes(1);
+    expect(api.initiateUpload).not.toHaveBeenCalled();
+    expect(rows.get("local-1")?.state).toBe("analyzing");
+  });
 });

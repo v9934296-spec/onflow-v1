@@ -6,9 +6,16 @@ import { kv, kvKeys } from "./kv";
 const SCHEMA_VERSION = 1;
 const rows = new Map<string, OutboxRow>();
 let hydrated = false;
+const listeners = new Set<() => void>();
+
+export function subscribeOutboxChanges(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 
 function persist(): void {
   kv.set(kvKeys.outbox, JSON.stringify([...rows.values()]));
+  for (const listener of listeners) listener();
 }
 
 function ensureHydrated(): void {

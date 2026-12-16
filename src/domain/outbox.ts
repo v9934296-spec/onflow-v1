@@ -25,6 +25,7 @@ export const CATALOG_ERROR_KINDS = [
   "session_missing",
   "session_already_ended",
   "capture_after_session_end",
+  "session_end_upload_window_expired",
   "attempt_conflict",
   "store_unavailable",
   "entitlement_syncing",
@@ -87,6 +88,21 @@ export function analyzingFailureKind(
 
 export function isTransientTransportKind(kind: string): boolean {
   return kind === "offline" || kind === "rate_limited" || kind === "server" || kind === "cancelled";
+}
+
+// Bound background retries; a skater can still explicitly retry a saved clip.
+export function canAutoRetry(row: OutboxRow): boolean {
+  return row.state === "failed_retryable" && row.attemptCount <= 5;
+}
+
+export function nextOutboxRetryDelay(rows: readonly OutboxRow[], now = Date.now()): number | null {
+  let earliest = Infinity;
+  for (const row of rows) {
+    if (!canAutoRetry(row)) continue;
+    const at = row.nextRetryAt ? Date.parse(row.nextRetryAt) : now;
+    earliest = Math.min(earliest, Number.isFinite(at) ? at : now);
+  }
+  return Number.isFinite(earliest) ? Math.max(250, earliest - now) : null;
 }
 
 export function backoffDue(nextRetryAtIso: string | null, nowMs = Date.now()): boolean {

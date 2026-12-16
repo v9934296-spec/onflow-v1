@@ -4,6 +4,7 @@ import type { ApiError } from "../api/types";
 import type { OutboxRow } from "../domain/models";
 import {
   backoffDue,
+  canAutoRetry,
   classifyHttpFailure,
   isTransientTransportKind,
   nextRetryAt,
@@ -45,14 +46,17 @@ function fromApiError(error: ApiError, fallback: "upload_failed_retryable" | "an
   return toCatalogErrorKind(error.kind, fallback);
 }
 
-function withRetry(row: OutboxRow, errorKind: string): OutboxRow {
+function withRetry(row: OutboxRow, errorKind: string, retryAfterSeconds?: number): OutboxRow {
   const attemptCount = row.attemptCount + 1;
   return {
     ...row,
     state: "failed_retryable",
     errorKind,
     attemptCount,
-    nextRetryAt: nextRetryAt(attemptCount),
+    nextRetryAt: new Date(Math.max(
+      Date.parse(nextRetryAt(attemptCount)),
+      Date.now() + Math.min(86_400, retryAfterSeconds ?? 0) * 1000,
+    )).toISOString(),
   };
 }
 
@@ -61,10 +65,15 @@ function withPermanent(row: OutboxRow, errorKind: string): OutboxRow {
 }
 
 function applyHttpFailure(row: OutboxRow, error: ApiError, fallback: "upload_failed_retryable" | "analysis_failed"): OutboxRow {
+  if (error.status === 409) {
+    const kind = error.code === "capture_after_session_end" || error.code === "session_end_upload_window_expired"
+      ? error.code : "contract_error";
+    return withPermanent(row, kind);
+  }
   const state = classifyHttpFailure(error.status ?? 0);
   const errorKind = fromApiError(error, fallback);
   if (state === "failed_permanent" || errorKind === "quota_exhausted" || errorKind === "tier_gate") return withPermanent(row, errorKind);
-  return withRetry(row, errorKind);
+  return withRetry(row, errorKind, error.retryAfterSeconds);
 }
 
 export async function runOutboxRow(localId: string): Promise<OutboxRow | null> {
@@ -160,7 +169,7 @@ async function resumeUpload(existing: OutboxRow): Promise<OutboxRow> {
       // The server deleted the uncompleted record. Only then create a new one.
       return initiatePipeline({ ...existing, clipId: null, bytesUploaded: null });
     }
-    if (refreshed.error.status === 409) return completePipeline(existing, false);
+    if (isAlreadyCompleted(refreshed.error)) return completePipeline(existing, false);
     const failed = applyHttpFailure(existing, refreshed.error, "upload_failed_retryable");
     await upsertOutbox(failed);
     return failed;
@@ -195,7 +204,7 @@ async function completePipeline(existing: OutboxRow, allowReupload = true): Prom
 
   const completed = await completeUpload(existing.clipId);
   if (!completed.ok) {
-    if (completed.error.status === 409) {
+    if (isAlreadyCompleted(completed.error)) {
       row = { ...row, state: "analyzing", errorKind: null };
       await upsertOutbox(row);
       return row;
@@ -211,6 +220,10 @@ async function completePipeline(existing: OutboxRow, allowReupload = true): Prom
   row = { ...row, state: "analyzing" };
   await upsertOutbox(row);
   return row;
+}
+
+function isAlreadyCompleted(error: ApiError): boolean {
+  return error.status === 409 && error.code === "clip_upload_already_completed";
 }
 
 async function settleJob(row: OutboxRow): Promise<OutboxRow> {
@@ -238,7 +251,7 @@ async function settleJob(row: OutboxRow): Promise<OutboxRow> {
 /** Skater-initiated retry from Analyzing. No-op when retrying cannot help. */
 export async function retryOutboxRow(localId: string): Promise<OutboxRow | null> {
   const row = await getOutbox(localId);
-  if (!row) return null;
+  if (!row || inFlight.has(localId)) return row;
   const next = retryFrom(row);
   if (!next) return row;
   await upsertOutbox(next);
@@ -264,7 +277,7 @@ export async function drainRecoverable(userId: string): Promise<void> {
   const now = Date.now();
   for (const row of recoverable) {
     if (!PIPELINE_STATES.has(row.state)) continue;
-    if (row.state === "failed_retryable" && !backoffDue(row.nextRetryAt, now)) continue;
+    if (row.state === "failed_retryable" && (!canAutoRetry(row) || !backoffDue(row.nextRetryAt, now))) continue;
     await runOutboxRow(row.localId);
   }
 }
