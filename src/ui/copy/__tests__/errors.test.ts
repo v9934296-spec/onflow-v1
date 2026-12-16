@@ -19,6 +19,7 @@ const KINDS: ErrorKind[] = [
   "session_missing",
   "session_already_ended",
   "capture_after_session_end",
+  "session_end_upload_window_expired",
   "attempt_conflict",
   "store_unavailable",
   "entitlement_syncing",

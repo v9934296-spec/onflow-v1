@@ -272,4 +272,34 @@ describe("upload pipeline (v1 → services/api contract)", () => {
     if (event === "purge") expect(rows.size).toBe(0);
     if (event === "cancel") expect(rows.get("local-1")?.state).toBe("cancelled");
   });
+
+  it.each(["session_end_upload_window_expired", "capture_after_session_end"])(
+    "keeps footage and stops on %s at both upload endpoints", async (code) => {
+      const conflict = { ok: false, error: { kind: "client", status: 409, code } };
+      api.initiateUpload.mockResolvedValueOnce(conflict);
+      api.completeUpload.mockResolvedValueOnce(conflict);
+      for (const clip of [row({}), row({ state: "uploaded", clipId: mintClipId("c") })]) {
+        rows.set("local-1", clip);
+        expect(await runOutboxRow("local-1")).toMatchObject({
+          state: "failed_permanent", errorKind: code, localUri: clip.localUri,
+        });
+        await retryOutboxRow("local-1");
+      }
+      expect(api.fetchClipJob).not.toHaveBeenCalled();
+      expect(api.initiateUpload).toHaveBeenCalledOnce();
+      expect(api.completeUpload).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("honors Retry-After even on a manual throttle retry", async () => {
+    const before = Date.now();
+    api.initiateUpload.mockResolvedValueOnce({
+      ok: false, error: { kind: "rate_limited", status: 429, retryAfterSeconds: 120 },
+    });
+    rows.set("local-1", row({}));
+    const failed = await runOutboxRow("local-1");
+    expect(Date.parse(failed!.nextRetryAt!)).toBeGreaterThanOrEqual(before + 120_000);
+    await retryOutboxRow("local-1");
+    expect(api.initiateUpload).toHaveBeenCalledOnce();
+  });
 });

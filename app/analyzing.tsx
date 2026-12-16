@@ -131,6 +131,10 @@ export default function AnalyzingScreen() {
   );
 
   function onFailurePrimary() {
+    if (failureKind === "session_end_upload_window_expired" || failureKind === "capture_after_session_end") {
+      router.replace("/history");
+      return;
+    }
     if (
       failureKind === "quota_exhausted" ||
       failureKind === "tier_gate"

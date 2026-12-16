@@ -87,7 +87,11 @@ function applyHttpFailure(row: OutboxRow, error: ApiError, fallback: "upload_fai
   const state = classifyHttpFailure(error.status ?? 0);
   const errorKind = fromApiError(error, fallback);
   if (state === "failed_permanent" || errorKind === "quota_exhausted" || errorKind === "tier_gate") return withPermanent(row, errorKind);
-  return withRetry(row, errorKind);
+  const retry = withRetry(row, errorKind);
+  const seconds = error.retryAfterSeconds;
+  if (!seconds || !Number.isFinite(seconds)) return retry;
+  const retryMs = Math.min(8.64e15, Date.now() + seconds * 1000);
+  return { ...retry, nextRetryAt: new Date(Math.max(Date.parse(retry.nextRetryAt!), retryMs)).toISOString() };
 }
 
 export async function runOutboxRow(localId: string): Promise<OutboxRow | null> {
@@ -228,7 +232,10 @@ async function completePipeline(existing: OutboxRow, allowReupload = true): Prom
   await assertActive(row);
   const completed = await completeUpload(existing.clipId);
   if (!completed.ok) {
-    if (completed.error.status === 409) {
+    // Session validation runs before the server looks up an existing job.
+    if (completed.error.status === 409 &&
+        completed.error.code !== "capture_after_session_end" &&
+        completed.error.code !== "session_end_upload_window_expired") {
       row = { ...row, state: "analyzing", errorKind: null };
       await persistActive(row);
       return row;
@@ -273,6 +280,7 @@ async function settleJob(row: OutboxRow): Promise<OutboxRow> {
 export async function retryOutboxRow(localId: string): Promise<OutboxRow | null> {
   const row = await getOwnedRow(localId);
   if (!row) return null;
+  if (row.errorKind === "rate_limited" && !backoffDue(row.nextRetryAt)) return row;
   const next = retryFrom(row);
   if (!next || inFlight.has(localId)) return row;
   await upsertOutbox(next);
