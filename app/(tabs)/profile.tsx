@@ -1,37 +1,53 @@
-import { Share, Text, View } from "react-native";
+import { Alert, ScrollView, Share, Text, View } from "react-native";
 import { color, space, textStyle } from "@/ui/tokens";
 import { Button } from "@/ui/components/Button";
-import { ConfirmDialog } from "@/ui/components/Form";
+import { LegalLinks } from "@/ui/components/LegalLinks";
+import { useOffline } from "@/ui/hooks/useOffline";
+import { useBillingStore } from "@/store/billingStore";
+import { TextField } from "@/ui/components/Form";
 import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useAuthStore } from "@/store/authStore";
 import { useRouter } from "expo-router";
-import { listOutboxForUser } from "@/store/outbox";
+import { listOutboxForUser, RETENTION_DAYS } from "@/store/outbox";
 import { requestAccountDeletion, requestAccountExport } from "@/store/accountActions";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 
 export default function ProfileScreen() {
   const router = useRouter();
   const userId = useAuthStore((s) => s.userId);
   const signOut = useAuthStore((s) => s.signOut);
-  const [queued, setQueued] = useState(0);
+  const offline = useOffline();
+  const isPro = useBillingStore((s) => s.isPro);
+  const syncing = useBillingStore((s) => s.syncing);
+  const [typed, setTyped] = useState("");
+  const deleting = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!userId) return;
-    void listOutboxForUser(userId).then((rows) => {
-      setQueued(rows.filter((r) => r.state !== "ready" && r.state !== "cancelled").length);
-    });
-  }, [userId]);
+  async function confirmSignOut() {
+    if (!userId || busy) return;
+    const rows = await listOutboxForUser(userId);
+    if (useAuthStore.getState().userId !== userId) return;
+    const count = rows.filter((r) => r.state !== "ready" && r.state !== "cancelled").length;
+    Alert.alert("Sign out?", [
+      `${count} queued clip${count === 1 ? "" : "s"} on this phone.`,
+      `Only this account can access your local clips. Sign back in within ${RETENTION_DAYS} days to keep them. Library originals are untouched.`,
+    ].join(" "), [
+      { text: "Stay signed in", style: "cancel" },
+      { text: "Sign out", onPress: () => {
+        if (useAuthStore.getState().userId === userId) void signOut();
+      } },
+    ]);
+  }
 
   async function shareExport() {
-    if (busy) return;
+    if (busy || offline || !userId) return;
     setBusy(true);
     setError(null);
     try {
       const res = await requestAccountExport();
-      if (!res.ok) {
+      if (!res.ok || userId !== useAuthStore.getState().userId) {
         setError("Your data could not be exported. Check your connection and try again.");
         return;
       }
@@ -47,7 +63,8 @@ export default function ProfileScreen() {
   }
 
   async function confirmAccountDeletion() {
-    if (!userId || busy) return;
+    if (!userId || busy || offline || typed !== "DELETE" || deleting.current) return;
+    deleting.current = true;
     setBusy(true);
     setError(null);
     const owner = userId;
@@ -58,46 +75,73 @@ export default function ProfileScreen() {
         return;
       }
       setConfirmDelete(false);
+      setTyped("");
     } catch {
       setError("Your request may have been received, but local cleanup was interrupted. Check your account status.");
     } finally {
+      deleting.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <ScreenSafeArea style={{ padding: space.xl, gap: space.lg }}>
-      <ScreenHeader kicker="Account" title="PROFILE" />
-      <Text style={{ ...textStyle.mono, color: color.textTertiary }}>{userId}</Text>
-      <Button label="Personalization" variant="secondary" onPress={() => router.push("/personalization")} />
-      <Button label="Subscription" onPress={() => router.push("/paywall")} />
-      <Button label="Export my data" variant="secondary" onPress={() => void shareExport()} />
-      <View style={{ marginTop: space.xxl, gap: space.md }}>
-        <Text style={{ ...textStyle.label, color: color.red }}>Account controls</Text>
-        <Button label="Sign out" variant="secondary" onPress={() => void signOut()} />
-        <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
-          {queued > 0
-            ? `${queued} queued clip(s) stay available only to this account after sign-out.`
-            : "No queued clips on this account."}
-        </Text>
+    <ScreenSafeArea>
+      <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: space.xl, gap: space.lg }}
+      >
+        <ScreenHeader kicker="Account" title="PROFILE" />
+        <Button label="Personalization" disabled={busy} variant="secondary" onPress={() => router.push("/personalization")} />
+        <Button label="Session history" disabled={busy} variant="secondary" onPress={() => router.push("/history")} />
         <Button
-          label="Delete account"
-          variant="destructive"
-          onPress={() => setConfirmDelete(true)}
+          label={syncing ? "Check plan sync" : isPro ? "Manage Pro" : "Subscription"}
+          disabled={busy}
+          onPress={() => router.push("/paywall")}
         />
-        {error ? <Text accessibilityRole="alert" style={{ ...textStyle.bodySm, color: color.red }}>{error}</Text> : null}
-      </View>
-      <ConfirmDialog
-        visible={confirmDelete}
-        title="Permanently delete your account?"
-        body="This requests permanent deletion of your account and uploaded clips. Server cleanup completes within 24 hours. Your App Store subscription must be cancelled separately in Apple Settings."
-        primaryLabel={busy ? "Requesting deletion…" : "Delete my account"}
-        secondaryLabel="Keep my account"
-        onPrimary={() => void confirmAccountDeletion()}
-        onSecondary={() => {
-          if (!busy) setConfirmDelete(false);
-        }}
-      />
+        <LegalLinks includeDeletion />
+        {offline ? (
+          <Text accessibilityRole="alert" style={{ ...textStyle.bodySm, color: color.amber }}>
+            Export and account deletion need an internet connection.
+          </Text>
+        ) : null}
+        <Button label="Export my data" disabled={busy || offline} variant="secondary" onPress={() => void shareExport()} />
+        <Button label="Sign out" disabled={busy} variant="secondary" onPress={() => void confirmSignOut()} />
+        <View style={{ marginTop: space.xl, gap: space.md, borderTopWidth: 1, borderTopColor: color.hairline, paddingTop: space.xl }}>
+          {confirmDelete ? (
+            <>
+              <Text style={{ ...textStyle.h2, color: color.textPrimary }}>Delete your account?</Text>
+              <Text style={{ ...textStyle.body, color: color.textSecondary }}>
+                This permanently removes your account, skate history and OnFlow’s local copies, including queued clips. Your library originals stay on your phone. Cancel any subscription separately in Apple Settings.
+              </Text>
+              <TextField
+                accessibilityLabel="Type DELETE to confirm account deletion"
+                placeholder="Type DELETE to confirm"
+                autoCapitalize="characters"
+                autoCorrect={false}
+                editable={!busy}
+                value={typed}
+                onChangeText={setTyped}
+              />
+              <Button
+                label="Keep my account"
+                disabled={busy}
+                variant="secondary"
+                onPress={() => { setConfirmDelete(false); setTyped(""); setError(null); }}
+              />
+              <Button
+                label="Permanently delete account"
+                variant="destructive"
+                disabled={busy || offline || typed !== "DELETE"}
+                onPress={() => void confirmAccountDeletion()}
+              />
+            </>
+          ) : (
+            <Button label="Delete account" disabled={busy || offline} variant="destructive" onPress={() => setConfirmDelete(true)} />
+          )}
+          {error ? <Text accessibilityRole="alert" style={{ ...textStyle.bodySm, color: color.red }}>{error}</Text> : null}
+        </View>
+      </ScrollView>
     </ScreenSafeArea>
   );
 }
