@@ -218,3 +218,41 @@ async def test_hard_delete_purges_retention_dir(
 
     # Idempotent
     assert purge_retention_dir_for_user(user_id) == 0
+
+
+@pytest.mark.asyncio
+async def test_redis_dispatch_matches_registered_hard_delete_worker(monkeypatch) -> None:
+    import inspect
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock
+
+    from arq.connections import ArqRedis
+    from arq.worker import func
+    from app.services import deletion_queue, job_queue
+
+    pool = AsyncMock()
+    monkeypatch.setattr(job_queue, "get_arq_pool", AsyncMock(return_value=pool))
+    await deletion_queue.enqueue_hard_delete("skater", datetime.now(timezone.utc))
+    args, kwargs = pool.enqueue_job.await_args
+    bound = inspect.signature(ArqRedis.enqueue_job).bind(pool, *args, **kwargs)
+    assert not bound.arguments.get("kwargs")
+    registry = {func(f).name: func(f) for f in job_queue.WorkerSettings.functions}
+    worker = registry[args[0]]
+    assert worker.max_tries == 3
+    inspect.signature(worker.coroutine).bind({}, *args[1:])
+    inspect.signature(worker.coroutine).bind({}, *args[1:], _max_tries=3)
+
+
+@pytest.mark.asyncio
+async def test_incomplete_deletion_is_retried_then_surfaces_failure(monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+    from arq import Retry
+    from app.services import deletion_queue
+
+    monkeypatch.setattr(deletion_queue, "_hard_delete_user_clips_impl", AsyncMock(
+        return_value={"failure_count": 1}
+    ))
+    with pytest.raises(Retry):
+        await deletion_queue.hard_delete_user_clips({"job_try": 1}, "skater", _max_tries=3)
+    with pytest.raises(RuntimeError, match="incomplete"):
+        await deletion_queue.hard_delete_user_clips({"job_try": 3}, "skater")
