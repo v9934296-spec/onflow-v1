@@ -33,7 +33,7 @@
           "health"
         ],
         "summary": "Health",
-        "description": "Liveness plus whether clip-review providers are configured (no secret values).\nWhen gemini_configured is false, free-tier jobs may complete with review_method\nprovider_unavailable. Pro tier requires twelvelabs_configured unless rollback flag is set.",
+        "description": "Liveness and Gemini configuration; both free and Pro reviews use Gemini.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
@@ -837,6 +837,57 @@
         }
       }
     },
+    "/api/v1/clips": {
+      "get": {
+        "tags": [
+          "clips-v1"
+        ],
+        "summary": "List My Clips",
+        "description": "Recent account-owned clips, including after reinstall; no storage keys leaked.",
+        "operationId": "list_my_clips_api_v1_clips_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClipHistoryList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/clips/initiate-upload": {
       "post": {
         "tags": [
@@ -881,6 +932,54 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/api/v1/clips/{clip_id}/refresh-upload": {
+      "post": {
+        "tags": [
+          "clips-v1"
+        ],
+        "summary": "Refresh Clip Upload",
+        "description": "Renew an upload URL for the original uncompleted clip (no new clip or charge).\n\nPresigned URL expiry and failed PUTs must not create duplicate records. Only\nthe clip owner may renew; after completion the object must not be overwritten.",
+        "operationId": "refresh_clip_upload_api_v1_clips__clip_id__refresh_upload_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "clip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Clip Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClipInitiateUploadResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/clips/{clip_id}/complete-upload": {
@@ -2990,6 +3089,86 @@
           "updated_at"
         ],
         "title": "ClipCompleteUploadResponse"
+      },
+      "ClipHistoryItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "trick_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trick Id"
+          },
+          "stance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stance"
+          },
+          "upload_status": {
+            "type": "string",
+            "title": "Upload Status"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "upload_status",
+          "created_at"
+        ],
+        "title": "ClipHistoryItem"
+      },
+      "ClipHistoryList": {
+        "properties": {
+          "clips": {
+            "items": {
+              "$ref": "#/components/schemas/ClipHistoryItem"
+            },
+            "type": "array",
+            "title": "Clips"
+          }
+        },
+        "type": "object",
+        "title": "ClipHistoryList"
       },
       "ClipInitiateUploadRequest": {
         "properties": {
