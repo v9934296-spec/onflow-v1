@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import func, update
 from sqlmodel import select
 
 from app.core.admin import promote_admin_if_eligible
@@ -201,6 +201,16 @@ class IdentityRepository:
             if rc:
                 row.rc_customer_id = rc
             session.add(row)
+            session.commit()
+
+    def link_rc_customer(self, user_id: str, customer_id: str) -> None:
+        """Leave tier and credits exclusively to the webhook, even under concurrency."""
+        with self._sf() as session:
+            session.execute(
+                update(UserModel)
+                .where(UserModel.id == user_id, UserModel.pending_deletion_at.is_(None))
+                .values(rc_customer_id=customer_id)
+            )
             session.commit()
 
     def get_user_by_rc_customer(self, rc_customer_id: str) -> str | None:

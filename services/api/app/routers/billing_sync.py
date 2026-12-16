@@ -8,15 +8,11 @@ any signed-in user self-upgrade to a paid tier (unlimited analyses) for free.
 """
 from __future__ import annotations
 
-import logging
-
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from app.core.auth import get_current_user
 from app.core.tiers import normalize_tier, tier_has_unlimited_analyses
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/billing", tags=["billing"])
 
@@ -72,18 +68,14 @@ def sync_billing(
     repo = request.app.state.repo
     settings = request.app.state.settings
 
-    current_tier = normalize_tier(db.get_user_tier(user_id))
-
-    # Linking the RC customer id is safe — it does not change the tier (we write the
-    # already-current tier) and lets future webhooks resolve this user. Only link when
-    # the RC id is unclaimed or already belongs to this user.
+    # Only link an unclaimed customer or refresh this account's own link.
     if body.rc_app_user_id and body.rc_app_user_id.strip():
         rc_id = body.rc_app_user_id.strip()
         existing = db.get_user_by_rc_customer(rc_id)
         if existing is None or existing == user_id:
-            db.set_user_tier(user_id, current_tier, rc_customer_id=rc_id)
-            logger.info("billing_sync linked rc_id user_id=%s", user_id)
+            db.link_rc_customer(user_id, rc_id)
 
+    current_tier = normalize_tier(db.get_user_tier(user_id))
     bonus = db.get_bonus_analyses(user_id)
     if tier_has_unlimited_analyses(current_tier):
         return SyncResponse(
