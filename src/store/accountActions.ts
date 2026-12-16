@@ -29,6 +29,8 @@ export async function requestAccountDeletion(userId: string) {
       kvUserKeys.activeSessionId(userId),
       kvUserKeys.activeSession(userId),
       kvUserKeys.selectedTrick(userId),
+      kvUserKeys.recentTrickIds(userId),
+      kvUserKeys.trickUsage(userId),
       kvUserKeys.pendingSessionEnd(userId),
       kvUserKeys.pendingAttempts(userId),
       kvUserKeys.onboardingDraft(userId),

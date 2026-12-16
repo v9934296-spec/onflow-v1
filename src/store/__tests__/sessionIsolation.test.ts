@@ -7,6 +7,7 @@ vi.mock("../authStore", () => ({
   useAuthStore: { getState: () => ({ userId: auth.userId }) },
 }));
 
+import { readRecentTrickIds, readTrickUsage, rememberConfirmedTrick } from "../tricks";
 import { useSessionStore } from "../sessionStore";
 
 const alphaSession = {
@@ -61,4 +62,14 @@ describe("account-scoped skate session", () => {
     useSessionStore.getState().hydrateFromKv();
     expect(useSessionStore.getState().pendingEnd).toBeNull();
   });
+});
+
+it("keeps recent and frequently called tricks private across accounts", () => {
+  rememberConfirmedTrick("kickflip");
+  auth.userId = "beta";
+  expect(readRecentTrickIds()).toEqual([]);
+  expect(readTrickUsage()).toEqual({});
+  auth.userId = "alpha";
+  expect(readRecentTrickIds()).toEqual(["kickflip"]);
+  expect(readTrickUsage()).toEqual({ kickflip: 1 });
 });
