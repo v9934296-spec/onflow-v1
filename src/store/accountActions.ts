@@ -1,3 +1,4 @@
+import { fail } from "../api/types";
 import { deleteAccount, exportAccount } from "../api/endpoints";
 import { purgeOutboxForUser } from "./outbox";
 import { kv, kvUserKeys } from "./kv";
@@ -5,10 +6,18 @@ import { useAuthStore } from "./authStore";
 
 /** Business actions belong in the store, never in the screens. */
 export async function requestAccountExport() {
-  return exportAccount();
+  const owner = useAuthStore.getState().userId;
+  if (!owner) return fail({ kind: "unauthorized" });
+  const result = await exportAccount();
+  if (!result.ok) return result;
+  if (useAuthStore.getState().userId !== owner || result.data.user.id !== owner) {
+    return fail({ kind: "contract" });
+  }
+  return result;
 }
 
 export async function requestAccountDeletion(userId: string) {
+  if (!userId || userId !== useAuthStore.getState().userId) return fail({ kind: "unauthorized" });
   const result = await deleteAccount();
   if (!result.ok) return result;
 
@@ -27,7 +36,7 @@ export async function requestAccountDeletion(userId: string) {
     ]) {
       kv.delete(key);
     }
-    await useAuthStore.getState().signOut();
+    if (useAuthStore.getState().userId === userId) await useAuthStore.getState().signOut();
   }
   return result;
 }

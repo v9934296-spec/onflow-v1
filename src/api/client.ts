@@ -57,6 +57,7 @@ export async function apiRequest<T>(
     json?: unknown;
     auth?: boolean;
     timeoutMs?: number;
+    expectedStatus?: number;
     signal?: AbortSignal;
   } = {},
 ): Promise<ApiResult<T>> {
@@ -108,6 +109,9 @@ export async function apiRequest<T>(
       const error = classify(res.status, body, retryAfter);
       if (options.auth !== false && error.kind === "unauthorized") onUnauthorized();
       return fail(error);
+    }
+    if (options.expectedStatus != null && res.status !== options.expectedStatus) {
+      return fail({ kind: "contract", status: res.status });
     }
     return ok(body as T);
   } catch (err) {

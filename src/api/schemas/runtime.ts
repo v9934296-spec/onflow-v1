@@ -143,3 +143,8 @@ export const clipHistoryListSchema = z.object({
     created_at: z.string().min(1),
   })),
 });
+
+export const deletionReceiptSchema = z.object({ status: z.literal("queued") });
+export const accountExportSchema = z.object({
+  user: z.object({ id: z.string().min(1) }).passthrough(),
+}).passthrough();

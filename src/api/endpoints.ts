@@ -1,6 +1,8 @@
 import { apiRequest } from "./client";
 import {
   accountMeSchema,
+  deletionReceiptSchema,
+  accountExportSchema,
   appleAuthSchema,
   attemptSchema,
   clipJobSchema,
@@ -198,11 +200,15 @@ export async function fetchSessionAttempts(sessionId: string): Promise<ApiResult
 }
 
 export async function deleteAccount() {
-  return apiRequest<unknown>("/api/v1/account", { method: "DELETE" });
+  const res = await apiRequest<unknown>("/api/v1/account", { method: "DELETE", expectedStatus: 202 });
+  if (!res.ok) return res;
+  return validated(deletionReceiptSchema.safeParse(res.data));
 }
 
 export async function exportAccount() {
-  return apiRequest<unknown>("/api/v1/account/export");
+  const res = await apiRequest<unknown>("/api/v1/account/export");
+  if (!res.ok) return res;
+  return validated(accountExportSchema.safeParse(res.data));
 }
 
 export async function syncBilling(hasPro: boolean) {
