@@ -2,10 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutboxRow } from "../../domain/models";
 import { mintClipId, mintLocalId, mintTrickId, mintUserId } from "../../domain/mappers/ids";
 
+const owner = vi.hoisted(() => ({ userId: "user-1" }));
+vi.mock("../authStore", () => ({ useAuthStore: { getState: () => owner } }));
+
 const rows = new Map<string, OutboxRow>();
 
 vi.mock("expo-file-system", () => ({
   uploadAsync: vi.fn(async () => ({ status: 200 })),
+  FileSystemSessionType: { FOREGROUND: 1 },
   FileSystemUploadType: { BINARY_CONTENT: 0 },
 }));
 
@@ -67,6 +71,7 @@ const initiated = (clipId: string) => ({
 });
 
 beforeEach(() => {
+  owner.userId = "user-1";
   rows.clear();
   vi.clearAllMocks();
 });
@@ -241,4 +246,30 @@ describe("upload pipeline (v1 → services/api contract)", () => {
     expect(result?.errorKind).toBe("rate_limited");
   });
 
+
+  it("does not resume, retry or record an outcome against another account", async () => {
+    rows.set("local-1", row({ state: "failed_retryable" }));
+    owner.userId = "user-2";
+    expect(await runOutboxRow("local-1")).toBeNull();
+    expect(await retryOutboxRow("local-1")).toBeNull();
+    await setOutboxOutcome("local-1", "landed");
+    expect(rows.get("local-1")?.outcome).toBeUndefined();
+    expect(api.initiateUpload).not.toHaveBeenCalled();
+  });
+
+  it.each(["logout", "cancel", "purge"])("ignores a late presign after %s", async (event) => {
+    const fs = await import("expo-file-system");
+    rows.set("local-1", row({}));
+    api.initiateUpload.mockImplementationOnce(async () => {
+      if (event === "logout") owner.userId = "someone-else";
+      if (event === "cancel") rows.set("local-1", row({ state: "cancelled" }));
+      if (event === "purge") rows.clear();
+      return initiated("late");
+    });
+    expect(await runOutboxRow("local-1")).toBeNull();
+    expect(fs.uploadAsync).not.toHaveBeenCalled();
+    expect(api.completeUpload).not.toHaveBeenCalled();
+    if (event === "purge") expect(rows.size).toBe(0);
+    if (event === "cancel") expect(rows.get("local-1")?.state).toBe("cancelled");
+  });
 });
