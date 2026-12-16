@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { loadSession, clearSession, saveSession } from "./secureSession";
+import { loadSession, clearSession, saveSession, appleCredentialRevoked } from "./secureSession";
 import { setTokenProvider, setUnauthorizedHandler } from "../api/client";
 import { fetchMe, signInWithApple } from "../api/endpoints";
 
@@ -17,7 +17,8 @@ interface AuthSlice {
   phase: "loading" | "signed_out" | "signed_in";
   userId: string | null;
   hydrate: () => Promise<void>;
-  completeApple: (idToken: string) => Promise<boolean>;
+  verifyApple: () => Promise<void>;
+  completeApple: (idToken: string, appleUser?: string) => Promise<boolean>;
   signOut: () => Promise<void>;
 }
 
@@ -35,6 +36,11 @@ export const useAuthStore = create<AuthSlice>((set, get) => ({
       const { useSessionStore } = await import("./sessionStore");
       useSessionStore.getState().clearInMemory();
       set({ phase: "signed_out", userId: null });
+      return;
+    }
+    if (await appleCredentialRevoked()) {
+      sealAccountMedia(session.userId);
+      await get().signOut();
       return;
     }
     bindAccount(session.userId);
@@ -67,10 +73,15 @@ export const useAuthStore = create<AuthSlice>((set, get) => ({
     const { restoreActiveSession } = await import("./sessionActions");
     await restoreActiveSession();
   },
-  completeApple: async (idToken) => {
+  verifyApple: async () => {
+    const owner = get().userId;
+    if (owner && await appleCredentialRevoked() && get().userId === owner) await get().signOut();
+  },
+  completeApple: async (idToken, appleUser) => {
     const res = await signInWithApple(idToken);
     if (!res.ok) return false;
-    await saveSession(res.data.token, res.data.user_id);
+    if (appleUser) await saveSession(res.data.token, res.data.user_id, appleUser);
+    else await saveSession(res.data.token, res.data.user_id);
     await restoreAccountMedia(res.data.user_id);
     bindAccount(res.data.user_id);
     set({ phase: "signed_in", userId: res.data.user_id });

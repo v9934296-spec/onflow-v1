@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const revoked = vi.fn(async () => false);
 const loadSession = vi.fn();
 const clearSession = vi.fn();
 const saveSession = vi.fn();
@@ -7,6 +8,7 @@ const fetchMe = vi.fn();
 const signInWithApple = vi.fn();
 
 vi.mock("../secureSession", () => ({
+  appleCredentialRevoked: () => revoked(),
   loadSession: (...args: unknown[]) => loadSession(...args),
   clearSession: (...args: unknown[]) => clearSession(...args),
   saveSession: (...args: unknown[]) => saveSession(...args),
@@ -92,4 +94,14 @@ describe("auth store", () => {
     expect(useSessionAttemptsStore.getState().userId).toBeNull();
     expect(queryClient.getQueryData(["result", "clip"])).toBeUndefined();
   });
+});
+
+it("checks Apple revocation before making authenticated requests", async () => {
+  loadSession.mockResolvedValue({ token: "test", userId: "u1" });
+  revoked.mockResolvedValueOnce(true);
+  const { useAuthStore } = await import("../authStore");
+  await useAuthStore.getState().hydrate();
+  expect(fetchMe).not.toHaveBeenCalled();
+  expect(useAuthStore.getState().phase).toBe("signed_out");
+  expect(clearSession).toHaveBeenCalled();
 });

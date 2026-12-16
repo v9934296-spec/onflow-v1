@@ -33,7 +33,7 @@ export default function SignInScreen() {
                 requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL],
               });
               if (!credential.identityToken) return;
-              const ok = await completeApple(credential.identityToken);
+              const ok = await completeApple(credential.identityToken, credential.user);
               if (!ok) setError(true);
             } catch (err) {
               const code = (err as { code?: string }).code;

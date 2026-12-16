@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { ActivityIndicator, AppState, View } from "react-native";
 import { Stack, useRouter, useSegments } from "expo-router";
+import { addRevokeListener } from "expo-apple-authentication";
 import { StatusBar } from "expo-status-bar";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -71,14 +72,17 @@ function AuthGate({ children }: { children: ReactNode }) {
       void reconcileOwnedWork(current);
     };
     settle();
-    const sub = AppState.addEventListener("change", (next) => {
+    const revoke = addRevokeListener(() => void useAuthStore.getState().signOut());
+    const sub = AppState.addEventListener("change", async (next) => {
       if (next !== "active") return;
+      await useAuthStore.getState().verifyApple();
       settle();
       const current = useAuthStore.getState().userId;
       if (current && useSkaterProfileStore.getState().status !== "loaded") void loadProfile(current);
     });
     const stopNet = subscribeReconcileTriggers(settle);
     return () => {
+      revoke.remove();
       sub.remove();
       stopNet();
     };
