@@ -20,6 +20,8 @@ import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useSessionStore } from "@/store/sessionStore";
 import { compressionContract } from "@/domain/compression";
 import { leaveDecision } from "@/domain/leaveGuard";
+import { stageReview } from "@/store/reviewDraft";
+import { useAuthStore } from "@/store/authStore";
 import { reviewHref, type MediaKind } from "@/domain/media";
 import { useLeaveGuard } from "@/ui/hooks/useLeaveGuard";
 import type { ErrorKind } from "@/ui/copy/errors";
@@ -28,6 +30,7 @@ const LOW_STORAGE_BYTES = 200 * 1024 * 1024;
 
 export default function CaptureScreen() {
   const router = useRouter();
+  const owner = useAuthStore((s) => s.userId);
   const insets = useSafeAreaInsets();
   const { import: importParam } = useLocalSearchParams<{ import?: string }>();
   const trick = useSessionStore((s) => s.trick);
@@ -117,7 +120,14 @@ export default function CaptureScreen() {
       setError("clip_too_long");
       return;
     }
-    router.replace(reviewHref({ uri, durationSeconds, sizeBytes, mediaKind, capturedAt }));
+    if (!owner || useAuthStore.getState().userId !== owner) return;
+    if (!/\.(?:mov|mp4|qt)$/i.test(uri.split(/[?#]/)[0] ?? "")) {
+      setError("clip_unsupported_type");
+      return;
+    }
+    const take = { uri, durationSeconds, sizeBytes, mediaKind, capturedAt };
+    const takeId = stageReview(owner, take);
+    router.replace(`${reviewHref(take)}&take=${takeId}`);
   }
 
   useEffect(() => {
@@ -331,6 +341,10 @@ async function pickLibrary(
   const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["videos"] });
   if (picked.canceled || !picked.assets[0]) return;
   const asset = picked.assets[0];
+  if (asset.mimeType && !["video/mp4", "video/quicktime"].includes(asset.mimeType.toLowerCase())) {
+    setError("clip_unsupported_type");
+    return;
+  }
   if (asset.duration == null || !Number.isFinite(asset.duration) || asset.duration <= 0) {
     setError("clip_unreadable");
     return;
