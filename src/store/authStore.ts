@@ -3,6 +3,7 @@ import { loadSession, clearSession, saveSession } from "./secureSession";
 import { setTokenProvider, setUnauthorizedHandler } from "../api/client";
 import { fetchMe, signInWithApple } from "../api/endpoints";
 
+import { restoreAccountMedia, sealAccountMedia } from "./outbox";
 import { queryClient } from "./queryClient";
 
 function bindAccount(userId: string) {
@@ -29,6 +30,7 @@ export const useAuthStore = create<AuthSlice>((set, get) => ({
       if (get().phase === "signed_in") void get().signOut();
     });
     const session = await loadSession();
+    await restoreAccountMedia(null);
     if (!session) {
       const { useSessionStore } = await import("./sessionStore");
       useSessionStore.getState().clearInMemory();
@@ -43,12 +45,14 @@ export const useAuthStore = create<AuthSlice>((set, get) => ({
     }
     if (!me.ok) {
       if (me.error.kind === "unauthorized") {
+        sealAccountMedia(session.userId);
         await clearSession();
         const { useSessionStore } = await import("./sessionStore");
         useSessionStore.getState().clearInMemory();
         set({ phase: "signed_out", userId: null });
         return;
       }
+      await restoreAccountMedia(session.userId);
       set({ phase: "signed_in", userId: session.userId });
       const { useSessionStore } = await import("./sessionStore");
       useSessionStore.getState().hydrateFromKv();
@@ -56,6 +60,7 @@ export const useAuthStore = create<AuthSlice>((set, get) => ({
       await restoreActiveSession();
       return;
     }
+    await restoreAccountMedia(me.data.user_id);
     set({ phase: "signed_in", userId: me.data.user_id });
     const { useSessionStore } = await import("./sessionStore");
     useSessionStore.getState().hydrateFromKv();
@@ -66,6 +71,7 @@ export const useAuthStore = create<AuthSlice>((set, get) => ({
     const res = await signInWithApple(idToken);
     if (!res.ok) return false;
     await saveSession(res.data.token, res.data.user_id);
+    await restoreAccountMedia(res.data.user_id);
     bindAccount(res.data.user_id);
     set({ phase: "signed_in", userId: res.data.user_id });
     const { useSessionStore } = await import("./sessionStore");
@@ -77,9 +83,13 @@ export const useAuthStore = create<AuthSlice>((set, get) => ({
     setTokenProvider(async () => null);
     set({ phase: "loading", userId: null });
     queryClient.clear();
+    try {
+      if (previous) sealAccountMedia(previous);
+    } finally {
+      await clearSession();
+    }
     const { resetSessionAttempts } = await import("./sessionAttempts");
     resetSessionAttempts();
-    await clearSession();
     if (previous) {
       const { useSkaterProfileStore } = await import("./skaterProfileStore");
       useSkaterProfileStore.getState().purge(previous);

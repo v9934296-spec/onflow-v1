@@ -20,7 +20,7 @@ const inFlight = new Set<string>();
 
 export async function getOwnedRow(localId: string): Promise<OutboxRow | null> {
   const row = await getOutbox(localId);
-  return row && row.ownerUserId === useAuthStore.getState().userId ? row : null;
+  return row && row.sealedUntil == null && row.ownerUserId === useAuthStore.getState().userId ? row : null;
 }
 
 // Stop a stale task at each network and persistence boundary. A late response
@@ -30,7 +30,7 @@ class WorkStopped extends Error {}
 async function assertActive(row: OutboxRow) {
   const current = await getOutbox(row.localId);
   if (row.ownerUserId !== useAuthStore.getState().userId ||
-      current?.ownerUserId !== row.ownerUserId || current.state === "cancelled") {
+      current?.ownerUserId !== row.ownerUserId || current.sealedUntil != null || current.state === "cancelled") {
     throw new WorkStopped();
   }
 }

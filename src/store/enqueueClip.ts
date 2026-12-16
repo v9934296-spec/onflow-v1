@@ -1,7 +1,7 @@
 import { mintSessionId, mintUserId } from "../domain/mappers/ids";
 import type { LocalId } from "../domain/types/ids";
 import type { OutboxRow } from "../domain/models";
-import { newLocalId, upsertOutbox } from "./outbox";
+import { newLocalId, sealAccountMedia, upsertOutbox } from "./outbox";
 import { runOutboxRow } from "./upload";
 import { useAuthStore } from "./authStore";
 import { useSessionStore } from "./sessionStore";
@@ -45,6 +45,10 @@ export async function enqueueClip(input: {
     outcome: null,
   };
   await upsertOutbox(row);
+  if (useAuthStore.getState().userId !== userId) {
+    sealAccountMedia(userId);
+    return null;
+  }
   // A crashed request is recoverable from the persisted row on next foreground drain.
   void runOutboxRow(localId).catch(() => {});
   return localId;

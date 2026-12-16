@@ -1,9 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mintLocalId, mintUserId } from "../../domain/mappers/ids";
 import type { OutboxRow } from "../../domain/models";
 import { kv, kvKeys } from "../kv";
 import {
   cancelOutbox,
+  restoreAccountMedia,
+  sealAccountMedia,
+  listOutboxForUser,
   getOutbox,
   listRecoverable,
   resetOutboxStoreForTests,
@@ -97,4 +100,28 @@ describe("outbox store", () => {
     expect(await getOutbox(other.localId)).toEqual(other);
     expect(await getOutbox(finished.localId)).toEqual(finished);
   });
+});
+
+const remove = vi.hoisted(() => vi.fn());
+vi.mock("expo-file-system", () => ({ documentDirectory: "file:///docs/", deleteAsync: remove }));
+
+it("restores a returning account and expires only verified app copies at 30 days", async () => {
+  const original = row({ mediaKind: "imported", localUri: "file:///library/original.mp4" });
+  const owned = row({ localId: mintLocalId("copy"), localUri: "file:///docs/onflow/queued-clips/copy.mp4" });
+  const other = row({ localId: mintLocalId("other"), ownerUserId: mintUserId("other") });
+  for (const r of [original, owned, other]) await upsertOutbox(r);
+  sealAccountMedia("user-1", 0);
+  resetOutboxStoreForTests();
+  await restoreAccountMedia("other", 1);
+  expect(await listOutboxForUser("user-1")).toEqual([]);
+  await restoreAccountMedia("user-1", 2);
+  expect(await listOutboxForUser("user-1")).toHaveLength(2);
+  sealAccountMedia("user-1", 10);
+  await restoreAccountMedia(null, 30 * 86400000 + 9);
+  expect(remove).not.toHaveBeenCalled();
+  await restoreAccountMedia(null, 30 * 86400000 + 10);
+  expect(remove).toHaveBeenCalledOnce();
+  expect(remove).toHaveBeenCalledWith(owned.localUri, { idempotent: true });
+  expect(await getOutbox("copy")).toBeNull();
+  expect(await getOutbox("other")).toEqual(other);
 });
