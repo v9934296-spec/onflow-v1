@@ -77,9 +77,23 @@ describe("outbox store", () => {
   it("cancels a row without deleting the file reference fields", async () => {
     const initial = row();
     await upsertOutbox(initial);
-    await cancelOutbox(initial.localId);
+    await cancelOutbox(initial.localId, initial.ownerUserId);
     const cancelled = await getOutbox(initial.localId);
     expect(cancelled?.state).toBe("cancelled");
     expect(cancelled?.localUri).toBe(initial.localUri);
+  });
+
+  it("discards just the selected, still recoverable clip for its owner", async () => {
+    const selected = row();
+    const other = row({ localId: mintLocalId("other") });
+    const finished = row({ localId: mintLocalId("finished"), state: "ready" });
+    for (const clip of [selected, other, finished]) await upsertOutbox(clip);
+    await cancelOutbox(selected.localId, "another-account");
+    expect(await getOutbox(selected.localId)).toEqual(selected);
+    await cancelOutbox(selected.localId, selected.ownerUserId);
+    await cancelOutbox(finished.localId, finished.ownerUserId);
+    expect((await getOutbox(selected.localId))?.state).toBe("cancelled");
+    expect(await getOutbox(other.localId)).toEqual(other);
+    expect(await getOutbox(finished.localId)).toEqual(finished);
   });
 });

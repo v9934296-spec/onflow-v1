@@ -1,3 +1,4 @@
+import { isTerminal } from "../domain/outbox";
 import { mintLocalId } from "../domain/mappers/ids";
 import type { LocalId } from "../domain/types/ids";
 import type { OutboxRow } from "../domain/models";
@@ -61,17 +62,11 @@ export async function listRecoverable(userId: string): Promise<OutboxRow[]> {
 }
 
 /** Drops the outbox reference only. Imported camera-roll files are never touched. */
-export async function cancelOutbox(localId: string): Promise<void> {
-  const row = await getOutbox(localId);
-  if (!row) return;
+export async function cancelOutbox(localId: string, ownerUserId: string): Promise<void> {
+  ensureHydrated();
+  const row = rows.get(localId);
+  if (!row || row.ownerUserId !== ownerUserId || isTerminal(row)) return;
   await upsertOutbox({ ...row, state: "cancelled", errorKind: null });
-}
-
-export async function discardRecoverable(userId: string): Promise<void> {
-  const recoverable = await listRecoverable(userId);
-  for (const row of recoverable) {
-    await cancelOutbox(row.localId);
-  }
 }
 
 export async function sealedRowsForOtherAccount(signedInUserId: string): Promise<OutboxRow[]> {

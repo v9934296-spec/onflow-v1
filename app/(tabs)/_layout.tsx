@@ -1,16 +1,15 @@
 import { Alert, View } from "react-native";
-import { Tabs, useRouter } from "expo-router";
+import { Tabs, useFocusEffect, useRouter } from "expo-router";
 import { color, fontFamily, touchTarget } from "@/ui/tokens";
 import { TabGlyph } from "@/ui/components/TabGlyph";
 import { resolveCenterAction } from "@/domain/centerAction";
 import { resumeHref } from "@/domain/outbox";
 import { useSessionStore } from "@/store/sessionStore";
-import { discardRecoverable, listRecoverable } from "@/store/outbox";
+import { cancelOutbox, listRecoverable } from "@/store/outbox";
 import { useAuthStore } from "@/store/authStore";
 import { startFreeSkateSession } from "@/store/sessionActions";
-import { ConfirmDialog } from "@/ui/components/Form";
 import { CenterActionButton } from "@/ui/components/CenterActionButton";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { LocalId } from "@/domain/types/ids";
 import { toCatalogErrorKind } from "@/domain/outbox";
 import { errorCopy } from "@/ui/copy/errors";
@@ -24,7 +23,6 @@ export default function TabsLayout() {
   const [drafts, setDrafts] = useState(0);
   const startInFlight = useRef(false);
   const [resumeId, setResumeId] = useState<LocalId | null>(null);
-  const [resumeOpen, setResumeOpen] = useState(false);
 
   const refreshDrafts = useCallback(async () => {
     if (!userId) {
@@ -33,13 +31,30 @@ export default function TabsLayout() {
       return;
     }
     const rows = await listRecoverable(userId);
+    if (useAuthStore.getState().userId !== userId) return;
     setDrafts(rows.length);
     setResumeId(rows[0]?.localId ?? null);
   }, [userId]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     void refreshDrafts();
-  }, [refreshDrafts]);
+  }, [refreshDrafts]));
+
+  function confirmResume() {
+    if (!userId || !resumeId) return;
+    // Pin the displayed clip. A later refresh must never retarget Discard.
+    Alert.alert("Resume queued clip?", "Discard removes this clip from your queue. Your library original stays untouched.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Discard", style: "destructive", onPress: () => {
+        if (useAuthStore.getState().userId === userId) {
+          void cancelOutbox(resumeId, userId).then(refreshDrafts);
+        }
+      } },
+      { text: "Resume", onPress: () => {
+        if (useAuthStore.getState().userId === userId) router.push(resumeHref(resumeId));
+      } },
+    ]);
+  }
 
   const action = resolveCenterAction({
     hydrating,
@@ -125,7 +140,7 @@ export default function TabsLayout() {
                         return;
                       }
                       if (action === "RESUME") {
-                        setResumeOpen(true);
+                        confirmResume();
                       }
                     })();
                   }}
@@ -151,24 +166,6 @@ export default function TabsLayout() {
           }}
         />
       </Tabs>
-      <ConfirmDialog
-        visible={resumeOpen}
-        title="Resume queued clip?"
-        body="There's a clip still waiting. Resume it, or drop the local reference. Library originals are never deleted."
-        primaryLabel="Resume"
-        secondaryLabel="Discard"
-        onPrimary={() => {
-          setResumeOpen(false);
-          if (resumeId) router.push(resumeHref(resumeId));
-        }}
-        onSecondary={() => {
-          void (async () => {
-            if (userId) await discardRecoverable(userId);
-            setResumeOpen(false);
-            await refreshDrafts();
-          })();
-        }}
-      />
     </>
   );
 }
