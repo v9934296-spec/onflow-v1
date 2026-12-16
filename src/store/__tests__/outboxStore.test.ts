@@ -50,6 +50,7 @@ describe("outbox store", () => {
     resetOutboxStoreForTests();
     expect(await getOutbox("missing")).toBeNull();
     expect(kv.get(kvKeys.outbox)).toBeNull();
+    expect(kv.get("onflow.recovery.outbox")).toBe("{not-json");
   });
 
   it("ignores rows with the wrong schema version on hydrate", async () => {

@@ -46,14 +46,17 @@ function readQueue(userId: string): AttemptQueueRow[] {
   try {
     const parsed = JSON.parse(raw) as PersistedQueue;
     if (parsed.schemaVersion === 2 && Array.isArray(parsed.rows)) {
-      return parsed.rows.filter((row) => row?.attempt && row.idempotencyKey);
+      const valid = parsed.rows.filter((row) => row?.schemaVersion === 2 && row.attempt && row.idempotencyKey);
+      if (valid.length !== parsed.rows.length) kv.set(`onflow.recovery.attempts.${userId}`, raw);
+      return valid;
     }
     if (parsed.schemaVersion === 1 && Array.isArray(parsed.attempts)) {
       return parsed.attempts.map(queueRowFromAttempt);
     }
+    kv.set(`onflow.recovery.attempts.${userId}`, raw);
     return [];
   } catch {
-    kv.delete(kvUserKeys.pendingAttempts(userId));
+    kv.set(`onflow.recovery.attempts.${userId}`, raw);
     return [];
   }
 }

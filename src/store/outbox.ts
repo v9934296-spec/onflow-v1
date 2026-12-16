@@ -14,21 +14,24 @@ function persist(): void {
 
 function ensureHydrated(): void {
   if (hydrated) return;
-  hydrated = true;
   const raw = kv.get(kvKeys.outbox);
-  if (!raw) return;
+  if (!raw) { hydrated = true; return; }
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return;
+    if (!Array.isArray(parsed)) throw new Error("Invalid outbox");
+    let incompatible = false;
     for (const item of parsed) {
-      if (!item || typeof item !== "object") continue;
+      if (!item || typeof item !== "object") { incompatible = true; continue; }
       const row = item as OutboxRow;
-      if (row.schemaVersion !== SCHEMA_VERSION || typeof row.localId !== "string") continue;
+      if (row.schemaVersion !== SCHEMA_VERSION || typeof row.localId !== "string") { incompatible = true; continue; }
       rows.set(row.localId, row);
     }
+    if (incompatible) kv.set("onflow.recovery.outbox", raw);
   } catch {
+    kv.set("onflow.recovery.outbox", raw);
     kv.delete(kvKeys.outbox);
   }
+  hydrated = true;
 }
 
 export async function initOutbox(): Promise<void> {
@@ -37,9 +40,17 @@ export async function initOutbox(): Promise<void> {
 
 export async function upsertOutbox(row: OutboxRow): Promise<void> {
   ensureHydrated();
-  if (row.schemaVersion !== SCHEMA_VERSION) return;
+  if (row.schemaVersion !== SCHEMA_VERSION) throw new Error("Unsupported outbox version");
+  const previous = rows.get(row.localId);
+  if (previous && previous.ownerUserId !== row.ownerUserId) throw new Error("Outbox ownership mismatch");
   rows.set(row.localId, row);
-  persist();
+  try {
+    persist();
+  } catch (error) {
+    if (previous) rows.set(row.localId, previous);
+    else rows.delete(row.localId);
+    throw error;
+  }
 }
 
 export async function getOutbox(localId: string): Promise<OutboxRow | null> {

@@ -12,6 +12,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    setupFiles: ["./scripts/test-native-storage.ts"],
     include: ["src/**/__tests__/**/*.test.ts"],
   },
 });
