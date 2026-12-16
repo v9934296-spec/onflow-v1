@@ -43,6 +43,10 @@ describe("truth rules", () => {
   it("rejects scores outside 0–10 instead of clamping them into a lie", () => {
     expect(mapScore(11)).toBeNull();
     expect(mapScore(-1)).toBeNull();
+    expect(mapScore(-0.1)).toBeNull();
+    expect(mapScore(10.1)).toBeNull();
+    expect(mapScore(9.6)).toBe(10);
+    expect(scoreForDisplay(null, unsafeBrand<Score>(7))).toBeNull();
   });
 
   it("does not invent per-component evidence tags", () => {
@@ -154,4 +158,23 @@ describe("truth rules", () => {
     expect(analysis.mechanics).toEqual([]);
     expect(analysis.score).toBeNull();
   });
+
+  it.each([{ video_readable: false }, { motion_detected: false }])(
+    "suppresses unsupported reads but keeps the server's explanation %j", (signals) => {
+      const read = mapClipJob({
+        job_id: "clip", status: "completed",
+        result: {
+          review_readiness: "usable", land_score: 9, landed: "yes",
+          best_cue: "cue", primary_issue_label: "pop", review_summary: "assessment",
+          uncertainty_notes: ["obstructed"], processing_notes: ["low light"],
+          quality_signals: { ...signals, mechanics_dimensions: [{ name: "Pop", score: 8 }] },
+        },
+      });
+      expect(read).toMatchObject({
+        score: null, engineLanded: null, mechanics: [], reviewSummary: null,
+        bestCue: null, primaryIssueLabel: null, uncertaintyNotes: ["obstructed"],
+        processingNotes: ["low light"],
+      });
+    },
+  );
 });

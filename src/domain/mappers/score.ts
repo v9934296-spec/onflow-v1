@@ -6,10 +6,8 @@ import type { Score } from "../models";
  * int. Values outside the scale are rejected — they never become 0.
  */
 export function mapScore(raw: number | null | undefined): Score | null {
-  if (raw == null || Number.isNaN(raw)) return null;
-  const rounded = Math.round(raw);
-  if (rounded < 0 || rounded > 10) return null;
-  return unsafeBrand<Score>(rounded);
+  if (raw == null || !Number.isFinite(raw) || raw < 0 || raw > 10) return null;
+  return unsafeBrand<Score>(Math.round(raw));
 }
 
 /**
@@ -21,6 +19,6 @@ export function scoreForDisplay(
   score: Score | null,
 ): Score | null {
   if (score == null) return null;
-  if (readiness === "insufficient") return null;
+  if (readiness !== "usable" && readiness !== "limited") return null;
   return score;
 }
