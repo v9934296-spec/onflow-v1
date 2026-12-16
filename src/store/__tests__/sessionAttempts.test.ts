@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { useSessionAttemptsStore } from "../sessionAttempts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as api from "../../api/endpoints";
+import { resetSessionAttempts, useSessionAttemptsStore } from "../sessionAttempts";
 import { kv, kvUserKeys } from "../kv";
 import { attemptsForSession, mergeAttempts, nextAttemptNumber } from "../../domain/attempts";
 import { mintAttemptId, mintSessionId, mintTrickId } from "../../domain/mappers/ids";
@@ -20,6 +21,8 @@ function attempt(id: string, session: string, at: string): Attempt {
 }
 
 beforeEach(() => {
+  resetSessionAttempts();
+  vi.restoreAllMocks();
   kv.delete(kvUserKeys.pendingAttempts("u1"));
   kv.delete(kvUserKeys.pendingAttempts("u2"));
   useSessionAttemptsStore.setState({
@@ -88,4 +91,24 @@ describe("session attempts queue", () => {
     expect(store().pending.map((a) => a.sessionId)).toEqual(["s1"]);
     expect(attemptsForSession(mergeAttempts(store().confirmed, store().pending), "s2")).toEqual([]);
   });
+});
+
+it("does not report a permanent rejection as saved on the server", async () => {
+  vi.spyOn(api, "syncAttempts").mockResolvedValue({
+    ok: true, data: { accepted: [], rejected: [{ id: "a", reason: "outcome_immutable" }] },
+  });
+  expect(await store().record("u1", attempt("a", "s", "2026-10-01T12:00:00Z"))).toBe(false);
+  expect(store().queue[0]?.state).toBe("dead");
+});
+
+it("drains offline backlogs in batches of at most 100 and handles concurrent records", async () => {
+  const attempts = Array.from({ length: 105 }, (_, i) => attempt(String(i), "s", "2026-10-01T12:00:00Z"));
+  kv.set(kvUserKeys.pendingAttempts("u1"), JSON.stringify({ schemaVersion: 1, attempts }));
+  const send = vi.spyOn(api, "syncAttempts").mockImplementation(async (rows) => {
+    if (rows.length === 100) await store().record("u1", attempt("new", "s", "2026-10-01T12:01:00Z"));
+    return { ok: true, data: { accepted: rows.map((item) => item.id), rejected: [] } };
+  });
+  await store().load("u1", null);
+  await vi.waitFor(() => expect(store().queue).toHaveLength(0));
+  expect(send.mock.calls.map(([rows]) => rows.length)).toEqual([100, 6]);
 });
