@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
-import { CameraView, useCameraPermissions } from "expo-camera";
+import { Text, View, AppState } from "react-native";
+import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system";
 import * as Haptics from "expo-haptics";
@@ -38,7 +38,29 @@ export default function CaptureScreen() {
   const camera = useRef<CameraView>(null);
   const startedAt = useRef<number | null>(null);
   const recordingInFlight = useRef(false);
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, checkCamera] = useCameraPermissions();
+  const [microphone, requestMicrophone, checkMicrophone] = useMicrophonePermissions();
+  const [cameraReady, setCameraReady] = useState(false);
+  const picking = useRef(false);
+  async function openLibrary() {
+    if (picking.current || recordingInFlight.current) return;
+    picking.current = true;
+    try {
+      await pickLibrary(finish, setError);
+    } catch {
+      setError("clip_unreadable");
+    } finally {
+      picking.current = false;
+    }
+  }
+
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") void Promise.all([checkCamera(), checkMicrophone()])
+        .catch(() => setError("unknown"));
+    });
+    return () => listener.remove();
+  }, [checkCamera, checkMicrophone]);
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<ErrorKind | null>(null);
@@ -57,7 +79,7 @@ export default function CaptureScreen() {
   useEffect(() => {
     if (importParam !== "1" || importLaunched.current) return;
     importLaunched.current = true;
-    void pickLibrary(finish, setError);
+    void openLibrary();
   }, [importParam]);
 
   useEffect(() => {
@@ -98,6 +120,10 @@ export default function CaptureScreen() {
     router.replace(reviewHref({ uri, durationSeconds, sizeBytes, mediaKind, capturedAt }));
   }
 
+  useEffect(() => {
+    if (error || lowStorage || !permission?.granted || !microphone?.granted) setCameraReady(false);
+  }, [error, lowStorage, permission?.granted, microphone?.granted]);
+
   if (error) {
     return (
       <AsphaltSurface>
@@ -109,7 +135,7 @@ export default function CaptureScreen() {
     );
   }
 
-  if (!permission) {
+  if (!permission || !microphone) {
     return (
       <AsphaltSurface>
         <View style={{ flex: 1 }} />
@@ -117,23 +143,34 @@ export default function CaptureScreen() {
     );
   }
 
-  if (!permission.granted) {
-    const permanent = !permission.canAskAgain;
+  if (!permission.granted || !microphone.granted) {
+    const permanent = (!permission.granted && !permission.canAskAgain) ||
+      (!microphone.granted && !microphone.canAskAgain);
+    async function authorize() {
+      try {
+        const cameraAllowed = permission?.granted || (await requestPermission()).granted;
+        if (cameraAllowed && !microphone?.granted) await requestMicrophone();
+      } catch {
+        setError("unknown");
+      }
+    }
     return (
       <AsphaltSurface>
         <ScreenSafeArea style={{ padding: space.xl, justifyContent: "center", gap: space.md }}>
+          <Text style={{ ...textStyle.body, color: color.textPrimary }}>
+            OnFlow needs camera and microphone access to record your attempt with sound. You can also choose a video from your library.
+          </Text>
           {permanent ? (
             <>
-              <ErrorPanel kind="unknown" />
               <Button label="Open Settings" onPress={() => void Linking.openSettings()} />
             </>
           ) : (
-            <Button label="Allow camera" onPress={() => void requestPermission()} />
+            <Button label="Allow recording" onPress={() => void authorize()} />
           )}
           <Button
             label="Pick from library"
             variant="secondary"
-            onPress={() => void pickLibrary(finish, setError)}
+            onPress={() => void openLibrary()}
           />
           <Button label="Close" variant="secondary" onPress={() => router.back()} />
         </ScreenSafeArea>
@@ -149,7 +186,7 @@ export default function CaptureScreen() {
           <Button
             label="Pick from library"
             variant="secondary"
-            onPress={() => void pickLibrary(finish, setError)}
+            onPress={() => void openLibrary()}
           />
         </ScreenSafeArea>
       </AsphaltSurface>
@@ -164,7 +201,17 @@ export default function CaptureScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
-      <CameraView ref={camera} style={{ flex: 1 }} mode="video" mute={false} videoQuality="720p" videoBitrate={4_000_000}>
+      <CameraView
+        ref={camera}
+        style={{ flex: 1 }}
+        mode="video"
+        mute={false}
+        videoQuality="720p"
+        videoBitrate={4_000_000}
+        onCameraReady={() => setCameraReady(true)}
+        onMountError={() => { setCameraReady(false); setError("unknown"); }}
+      />
+      <View pointerEvents="box-none" style={{ position: "absolute", inset: 0 }}>
         <CameraScrims />
         <View
           style={{
@@ -193,6 +240,7 @@ export default function CaptureScreen() {
             </Text>
           ) : null}
           <Text
+            {...overlayScale}
             accessibilityLabel={`Elapsed ${Math.floor(elapsed)} seconds of ${compressionContract.maxDurationSeconds}`}
             style={{ ...textStyle.mono, color: color.textPrimary }}
           >
@@ -216,15 +264,17 @@ export default function CaptureScreen() {
           ) : null}
           <RecordControl
             recording={recording}
+            disabled={!cameraReady && !recording}
             onPress={() => {
               void (async () => {
+                if (picking.current) return;
                 if (!recordingInFlight.current) {
                   // Acquire synchronously; state updates can lag rapid taps.
                   recordingInFlight.current = true;
                   setRecording(true);
                   startedAt.current = Date.now();
                   setElapsed(0);
-                  await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
                   try {
                     const clip = await camera.current?.recordAsync({
                       maxDuration: compressionContract.maxDurationSeconds,
@@ -237,8 +287,9 @@ export default function CaptureScreen() {
                           Math.max(1, (Date.now() - startedAt.current) / 1000),
                         )
                       : compressionContract.maxDurationSeconds;
-                    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
                     if (clip?.uri) await finish(clip.uri, seconds, "recorded");
+                    else setError("clip_unreadable");
                   } catch {
                     setError("clip_unreadable");
                   } finally {
@@ -253,7 +304,7 @@ export default function CaptureScreen() {
               })();
             }}
           />
-          <Button label="Library" variant="secondary" onPress={() => void pickLibrary(finish, setError)} />
+          <Button label="Library" disabled={recording} variant="secondary" onPress={() => void openLibrary()} />
           <Button
             label="Close"
             variant="secondary"
@@ -261,7 +312,7 @@ export default function CaptureScreen() {
             onPress={() => router.back()}
           />
         </View>
-      </CameraView>
+      </View>
     </View>
   );
 }
