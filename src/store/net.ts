@@ -13,32 +13,52 @@ export function isOffline(): boolean {
   return offline;
 }
 
-/** Observe network changes and recheck on foreground; no polling or token logging. */
-export function subscribeConnectivity(onChange: () => void): () => void {
-  const unsubscribeNetInfo = NetInfo.addEventListener((state) => {
+const listeners = new Set<() => void>();
+let stopWatching: (() => void) | undefined;
+
+function publish() {
+  for (const listener of [...listeners]) listener();
+}
+
+function watchReachability() {
+  let active = true;
+  const unsubscribe = NetInfo.addEventListener((state) => {
     const next = state.isConnected === false || state.isInternetReachable === false;
-    if (next !== offline) {
+    if (active && next !== offline) {
       offline = next;
-      onChange();
+      publish();
     }
   });
-
-  const stopWindow =
-    Platform.OS === "web" ? subscribeWindowConnectivity(globalThis, onChange) : () => undefined;
-
+  const stopWindow = Platform.OS === "web"
+    ? subscribeWindowConnectivity(globalThis, publish)
+    : () => undefined;
   const app = AppState.addEventListener("change", (next) => {
-    if (next === "active") {
-      void NetInfo.refresh().then((state) => {
-        const nextOffline = state.isConnected === false || state.isInternetReachable === false;
-        offline = nextOffline;
-        onChange();
-      }).catch(() => onChange());
-    }
+    if (next !== "active") return;
+    void NetInfo.refresh().then((state) => {
+      if (!active) return;
+      offline = state.isConnected === false || state.isInternetReachable === false;
+      publish();
+    }).catch(() => { if (active) publish(); });
   });
   return () => {
-    unsubscribeNetInfo();
+    active = false;
+    unsubscribe();
     stopWindow();
     app.remove();
+  };
+}
+
+/** One native observer publishes each transition to both UI and queued work. */
+export function subscribeConnectivity(onChange: () => void): () => void {
+  const listener = () => onChange();
+  listeners.add(listener);
+  stopWatching ??= watchReachability();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      stopWatching?.();
+      stopWatching = undefined;
+    }
   };
 }
 

@@ -19,7 +19,7 @@ vi.mock("@react-native-community/netinfo", () => ({
   },
 }));
 
-import { isOffline, subscribeNetworkRestored } from "../net";
+import { isOffline, subscribeConnectivity, subscribeNetworkRestored } from "../net";
 
 describe("native reachability", () => {
   it("drains queued work only when the phone reconnects", () => {
@@ -36,6 +36,21 @@ describe("native reachability", () => {
     expect(onRestored).toHaveBeenCalledTimes(1);
 
     stop();
+    expect(events.listener).toBeNull();
+  });
+
+  it("keeps the reconnect handler live alongside a screen subscription", () => {
+    const resume = vi.fn();
+    const render = vi.fn();
+    const stopDrain = subscribeNetworkRestored(resume);
+    const stopScreen = subscribeConnectivity(render);
+    events.listener?.({ isConnected: false, isInternetReachable: false });
+    events.listener?.({ isConnected: true, isInternetReachable: true });
+    expect(resume).toHaveBeenCalledOnce();
+    expect(render).toHaveBeenCalledTimes(2);
+    stopScreen();
+    expect(events.listener).not.toBeNull();
+    stopDrain();
     expect(events.listener).toBeNull();
   });
 });
