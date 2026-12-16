@@ -148,3 +148,22 @@ export const deletionReceiptSchema = z.object({ status: z.literal("queued") });
 export const accountExportSchema = z.object({
   user: z.object({ id: z.string().min(1) }).passthrough(),
 }).passthrough();
+
+export const attemptListSchema = z.object({ attempts: z.array(attemptSchema) });
+export const attemptSyncSchema = z.object({
+  accepted: z.array(z.string().min(1)),
+  rejected: z.array(z.object({ id: z.string().min(1), reason: z.string().min(1) })),
+});
+
+export const uploadTicketSchema = z.object({
+  clip_id: z.string().min(1),
+  upload_url: z.string().url().startsWith("https://"),
+  upload_method: z.literal("PUT"),
+  upload_expires_at: z.string().min(1),
+  storage_key: z.string().min(1),
+});
+export const uploadReceiptSchema = z.object({
+  id: z.string().min(1),
+  user_id: z.string().min(1),
+  upload_status: z.string().min(1),
+});
