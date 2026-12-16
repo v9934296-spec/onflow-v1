@@ -22,7 +22,7 @@ import { compressionContract } from "@/domain/compression";
 import { leaveDecision } from "@/domain/leaveGuard";
 import { stageReview } from "@/store/reviewDraft";
 import { useAuthStore } from "@/store/authStore";
-import { reviewHref, type MediaKind } from "@/domain/media";
+import type { MediaKind } from "@/domain/media";
 import { useLeaveGuard } from "@/ui/hooks/useLeaveGuard";
 import type { ErrorKind } from "@/ui/copy/errors";
 
@@ -127,7 +127,7 @@ export default function CaptureScreen() {
     }
     const take = { uri, durationSeconds, sizeBytes, mediaKind, capturedAt };
     const takeId = stageReview(owner, take);
-    router.replace(`${reviewHref(take)}&take=${takeId}`);
+    router.replace(`/review?take=${takeId}`);
   }
 
   useEffect(() => {
