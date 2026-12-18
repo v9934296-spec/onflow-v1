@@ -1,6 +1,7 @@
 """Verify Google OAuth ID tokens (server-side only)."""
 from __future__ import annotations
 
+from google.auth.exceptions import TransportError
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
 
@@ -9,6 +10,10 @@ from app.core.config import get_settings
 
 class GoogleAuthError(Exception):
     """Invalid, expired, or untrusted Google ID token."""
+
+
+class GoogleAuthUnavailableError(Exception):
+    """Google's cert endpoint could not be reached; token validity is unknown."""
 
 
 def verify_google_id_token(token: str) -> dict:
@@ -31,6 +36,8 @@ def verify_google_id_token(token: str) -> dict:
             google_requests.Request(),
             audience=audiences,
         )
+    except TransportError as e:
+        raise GoogleAuthUnavailableError(str(e)) from e
     except ValueError as e:
         raise GoogleAuthError(str(e)) from e
 
