@@ -355,3 +355,12 @@ async function putFile(
     return { ok: false };
   }
 }
+
+/** Explicit retry after entitlement reconciliation. Quota remains server-enforced. */
+export async function retryAfterSync(localId: string) {
+  const row = await getOwnedRow(localId);
+  if (!row || row.state !== "failed_permanent" ||
+      (row.errorKind !== "tier_gate" && row.errorKind !== "quota_exhausted")) return;
+  await upsertOutbox({ ...row, state: row.clipId ? "requesting_analysis" : "pending", errorKind: null });
+  await runOutboxRow(localId);
+}
