@@ -85,6 +85,14 @@ def test_session_rate_limited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_google_signin_rate_limited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Stub the verifier: the real one fetches Google's certs over the network,
+    # which made this test depend on live egress instead of the rate limiter.
+    from app.services.google_auth import GoogleAuthError
+
+    def _bad_token(_t: str) -> dict:
+        raise GoogleAuthError("bad")
+
+    monkeypatch.setattr("app.routers.oauth_signin.verify_google_id_token", _bad_token)
     monkeypatch.setenv("ONFLOW_GOOGLE_CLIENT_IDS", "dummy-web-id")
     monkeypatch.setenv("ONFLOW_OAUTH_RATE_LIMIT_PER_MINUTE", "3")
     with _app_client(tmp_path, monkeypatch) as c:
@@ -96,6 +104,12 @@ def test_google_signin_rate_limited(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 def test_apple_signin_rate_limited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.apple_auth import AppleAuthError
+
+    def _bad_token(_t: str) -> dict:
+        raise AppleAuthError("bad")
+
+    monkeypatch.setattr("app.routers.oauth_signin.verify_apple_id_token", _bad_token)
     monkeypatch.setenv("ONFLOW_OAUTH_RATE_LIMIT_PER_MINUTE", "3")
     with _app_client(tmp_path, monkeypatch) as c:
         for _ in range(3):

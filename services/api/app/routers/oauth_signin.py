@@ -10,8 +10,16 @@ from app.core.auth import issue_onflow_access_token
 from app.core.config import get_settings
 from app.core.rate_limit import limiter, oauth_limit_per_minute, remote_ip_key
 from app.repositories.identity import IdentityRepository
-from app.services.apple_auth import AppleAuthError, verify_apple_id_token
-from app.services.google_auth import GoogleAuthError, verify_google_id_token
+from app.services.apple_auth import (
+    AppleAuthError,
+    AppleAuthUnavailableError,
+    verify_apple_id_token,
+)
+from app.services.google_auth import (
+    GoogleAuthError,
+    GoogleAuthUnavailableError,
+    verify_google_id_token,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +51,11 @@ def sign_in_with_google(request: Request, body: ProviderTokenRequest) -> OAuthSi
     _google_route_configured()
     try:
         info = verify_google_id_token(body.id_token)
+    except GoogleAuthUnavailableError as e:
+        logger.warning("google token verify unavailable: %s", e)
+        raise HTTPException(
+            status_code=503, detail="Google sign-in is temporarily unavailable."
+        ) from e
     except GoogleAuthError as e:
         msg = str(e).lower()
         if "not configured" in msg:
@@ -94,6 +107,11 @@ def sign_in_with_google(request: Request, body: ProviderTokenRequest) -> OAuthSi
 def sign_in_with_apple(request: Request, body: ProviderTokenRequest) -> OAuthSignInResponse:
     try:
         info = verify_apple_id_token(body.id_token)
+    except AppleAuthUnavailableError as e:
+        logger.warning("apple token verify unavailable: %s", e)
+        raise HTTPException(
+            status_code=503, detail="Apple sign-in is temporarily unavailable."
+        ) from e
     except AppleAuthError as e:
         logger.info("apple token verify failed: %s", e)
         raise HTTPException(status_code=401, detail="Invalid Apple ID token.") from e
