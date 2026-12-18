@@ -13,7 +13,7 @@
       "environment": "preview",
       "env": {
         "EXPO_PUBLIC_REVENUECAT_API_KEY": "appl_cnWPAFGtArxyhbxXCLJPIQSUQoJ",
-        "EXPO_PUBLIC_API_URL": "https://onflow-v1-production.up.railway.app"
+        "EXPO_PUBLIC_API_URL": "https://onflow-staging.invalid"
       },
       "ios": {
         "simulator": true
@@ -36,7 +36,7 @@
       "environment": "preview",
       "env": {
         "EXPO_PUBLIC_REVENUECAT_API_KEY": "appl_cnWPAFGtArxyhbxXCLJPIQSUQoJ",
-        "EXPO_PUBLIC_API_URL": "https://onflow-v1-production.up.railway.app"
+        "EXPO_PUBLIC_API_URL": "https://onflow-staging.invalid"
       },
       "ios": {
         "simulator": false
