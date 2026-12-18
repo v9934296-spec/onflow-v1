@@ -20,6 +20,21 @@ import { isResultUnread } from "@/store/unreadResults";
 
 type HistoryView = "clips" | "sessions" | "tricks";
 
+function mergeHistoryPage<T>(
+  current: T[],
+  firstPage: T[],
+  idOf: (item: T) => string,
+  timeOf: (item: T) => string,
+): T[] {
+  if (current.length === 0) return firstPage;
+  const fresh = new Map(firstPage.map((item) => [idOf(item), item]));
+  const merged = current.map((item) => fresh.get(idOf(item)) ?? item);
+  for (const item of firstPage) {
+    if (!merged.some((row) => idOf(row) === idOf(item))) merged.push(item);
+  }
+  return merged.sort((a, b) => Date.parse(timeOf(b)) - Date.parse(timeOf(a)));
+}
+
 export default function HistoryScreen() {
   const router = useRouter();
   const userId = useAuthStore((s) => s.userId);
@@ -50,11 +65,13 @@ export default function HistoryScreen() {
     }
     setUnavailable(false);
     setServerRows((current) => {
-      const next = append ? [...current, ...res.data.clips.filter((clip) => !current.some((row) => row.id === clip.id))] : res.data.clips;
+      const next = append
+        ? [...current, ...res.data.clips.filter((clip) => !current.some((row) => row.id === clip.id))]
+        : mergeHistoryPage(current, res.data.clips, (clip) => clip.id, (clip) => clip.created_at);
       writeHistoryCache(userId, "clips", next);
       return next;
     });
-    setClipCursor(res.data.nextCursor);
+    setClipCursor((current) => (append || !current ? res.data.nextCursor : current));
   }, [userId]);
 
   const loadSessions = useCallback(async (cursor?: string | null, append = false) => {
@@ -66,11 +83,13 @@ export default function HistoryScreen() {
       return;
     }
     setSessions((current) => {
-      const next = append ? [...current, ...res.data.items.filter((item) => !current.some((row) => row.id === item.id))] : res.data.items;
+      const next = append
+        ? [...current, ...res.data.items.filter((item) => !current.some((row) => row.id === item.id))]
+        : mergeHistoryPage(current, res.data.items, (item) => item.id, (item) => item.startedAt);
       writeHistoryCache(userId, "sessions", next);
       return next;
     });
-    setSessionCursor(res.data.nextCursor);
+    setSessionCursor((current) => (append || !current ? res.data.nextCursor : current));
   }, [userId]);
 
   useFocusEffect(

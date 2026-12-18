@@ -18,6 +18,19 @@ def test_strip_removes_quicktime_xyz_box() -> None:
     assert b"keep-me" in stripped
     assert b"ftyp" in stripped
     assert b"moov" in stripped
+    assert len(stripped) == len(original)
+
+
+def test_strip_keeps_mdat_offset_when_moov_precedes_media() -> None:
+    xyz = _box(b"\xa9xyz", b"+37.7749-122.4194/")
+    moov = _box(b"moov", _box(b"udta", xyz))
+    ftyp = _box(b"ftyp", b"isom")
+    mdat = _box(b"mdat", b"sample-bytes")
+    original = ftyp + moov + mdat
+    stripped = strip_location_metadata(original)
+    assert stripped.find(b"mdat") == original.find(b"mdat")
+    assert b"sample-bytes" in stripped
+    assert b"+37.7749-122.4194/" not in stripped
 
 
 def test_strip_redacts_iso6709_marker_in_place() -> None:

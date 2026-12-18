@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutboxRow } from "../../domain/models";
-import { mintClipId, mintLocalId, mintTrickId, mintUserId } from "../../domain/mappers/ids";
+import { mintClipId, mintLocalId, mintSessionId, mintTrickId, mintUserId } from "../../domain/mappers/ids";
 
 const inspectVideo = vi.hoisted(() => vi.fn());
 vi.mock("../inspectVideo", () => ({ inspectVideo }));
 const owner = vi.hoisted(() => ({ userId: "user-1" }));
 vi.mock("../authStore", () => ({ useAuthStore: { getState: () => owner } }));
+const sessionSync = vi.hoisted(() => ({
+  syncPendingSessionCreates: vi.fn(async () => undefined),
+  hasPendingSessionCreate: vi.fn(() => false),
+}));
+vi.mock("../sessionActions", () => sessionSync);
 
 const rows = new Map<string, OutboxRow>();
 
@@ -77,9 +82,21 @@ beforeEach(() => {
   rows.clear();
   inspectVideo.mockResolvedValue({ width: 1280, height: 720, duration: 5.8 });
   vi.clearAllMocks();
+  sessionSync.hasPendingSessionCreate.mockReturnValue(false);
 });
 
 describe("upload pipeline (v1 → services/api contract)", () => {
+  it("waits to upload while the clip's session create is still pending", async () => {
+    sessionSync.hasPendingSessionCreate.mockReturnValue(true);
+    rows.set("local-1", row({ sessionId: mintSessionId("sess-offline") }));
+
+    const waiting = await runOutboxRow("local-1");
+
+    expect(sessionSync.syncPendingSessionCreates).toHaveBeenCalled();
+    expect(waiting).toMatchObject({ state: "failed_retryable", errorKind: "offline" });
+    expect(api.initiateUpload).not.toHaveBeenCalled();
+  });
+
   it("sends the clip's own trick and stance in the backend's wire shape", async () => {
     api.initiateUpload.mockResolvedValue(initiated("clip-a"));
     api.completeUpload.mockResolvedValue({ ok: true, data: {} });

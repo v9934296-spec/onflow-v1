@@ -14,7 +14,7 @@ import { inspectVideo } from "./inspectVideo";
 import { stanceWire } from "../domain/tricks";
 import { compressionContract } from "../domain/compression";
 import { prepareOwnedClip } from "./prepareClip";
-import { syncPendingSessionCreates } from "./sessionActions";
+import { hasPendingSessionCreate, syncPendingSessionCreates } from "./sessionActions";
 import { getOutbox, listRecoverable, upsertOutbox } from "./outbox";
 import { useAuthStore } from "./authStore";
 import { mintClipId } from "../domain/mappers/ids";
@@ -126,6 +126,12 @@ async function runUnlocked(localId: string): Promise<OutboxRow | null> {
     return existing;
   }
   await syncPendingSessionCreates();
+  const owner = useAuthStore.getState().userId;
+  if (owner && existing.sessionId && hasPendingSessionCreate(owner, existing.sessionId)) {
+    const waiting = withRetry(existing, "offline");
+    await persistActive(waiting);
+    return waiting;
+  }
   const prepared = await prepareOwnedClip(existing.localUri, existing.sizeBytes);
   let working = existing;
   if (prepared.sizeBytes !== existing.sizeBytes) {

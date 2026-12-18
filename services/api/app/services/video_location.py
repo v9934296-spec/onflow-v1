@@ -83,6 +83,8 @@ def _rewrite_boxes(data: bytes) -> bytes:
             raise ValueError("truncated box")
         payload = data[payload_start:box_end]
         if box_type in _LOCATION_BOXES:
+            # Keep the original box size so stco/co64 media offsets stay valid.
+            out.extend(_free_box(size, header))
             offset = box_end
             continue
         if box_type == b"meta":
@@ -120,6 +122,12 @@ def _read_box(data: bytes, offset: int, limit: int) -> tuple[int, int, bytes, in
     if size < header:
         raise ValueError("invalid box size")
     return size, header, box_type, offset + header, offset + size
+
+
+def _free_box(size: int, header: int) -> bytes:
+    if header == 16:
+        return (1).to_bytes(4, "big") + b"free" + size.to_bytes(8, "big") + b"\x00" * (size - 16)
+    return size.to_bytes(4, "big") + b"free" + b"\x00" * (size - 8)
 
 
 def _pack_box(box_type: bytes, payload: bytes, header: int) -> bytes:

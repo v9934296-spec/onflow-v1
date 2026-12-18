@@ -42,7 +42,21 @@ describe("stripLocationMetadata", () => {
     const stripped = stripLocationMetadata(file);
     expect(asText(stripped)).not.toContain("+37.7749-122.4194/");
     expect(asText(stripped)).toContain("keep-me");
+    expect(stripped.byteLength).toBe(file.byteLength);
     expect(locationMetadataPresent(stripped)).toBe(false);
+  });
+
+  it("keeps the media payload at the same offset when moov precedes mdat", () => {
+    const xyz = box("©xyz", latin1("+37.7749-122.4194/"));
+    const file = concat([
+      box("ftyp", latin1("isom")),
+      box("moov", box("udta", xyz)),
+      box("mdat", latin1("sample-bytes")),
+    ]);
+    const stripped = stripLocationMetadata(file);
+    expect(asText(stripped).indexOf("mdat")).toBe(asText(file).indexOf("mdat"));
+    expect(asText(stripped)).toContain("sample-bytes");
+    expect(asText(stripped)).not.toContain("+37.7749-122.4194/");
   });
 
   it("leaves unrecognized bytes unchanged", () => {

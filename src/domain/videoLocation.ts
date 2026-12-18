@@ -32,6 +32,8 @@ function rewriteBoxes(data: Uint8Array): Uint8Array {
   while (offset + 8 <= data.byteLength) {
     const box = readBox(data, offset);
     if (LOCATION_BOXES.has(box.type)) {
+      // Keep the original box size so stco/co64 media offsets stay valid.
+      parts.push(freeBox(box.end - offset, box.header));
       offset = box.end;
       continue;
     }
@@ -70,6 +72,19 @@ function readBox(data: Uint8Array, offset: number): {
   }
   if (size < header || offset + size > data.byteLength) throw new Error("invalid");
   return { header, type, payloadStart: offset + header, end: offset + size };
+}
+
+function freeBox(size: number, header: number): Uint8Array {
+  const out = new Uint8Array(size);
+  if (header === 16) {
+    writeU32(out, 0, 1);
+    writeType(out, 4, "free");
+    writeU64(out, 8, size);
+    return out;
+  }
+  writeU32(out, 0, size);
+  writeType(out, 4, "free");
+  return out;
 }
 
 function packBox(type: string, payload: Uint8Array, header: number): Uint8Array {

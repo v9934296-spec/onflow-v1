@@ -6,7 +6,7 @@ This branch implements every P0/P1 item that can be closed in code. Device, stor
 
 | Item | What landed |
 | --- | --- |
-| Location stripping | Client strips GPS atoms on the owned copy before `initiate-upload`. The API strips again on complete-upload. |
+| Location stripping | Client strips GPS atoms on the owned copy before `initiate-upload`. The API strips again on complete-upload. Removed boxes are replaced with equal-sized `free` padding so media offsets stay valid. |
 | Policy / retention | Completed and failed analysis blobs stay until account deletion. Playback URLs use a 1-hour operational TTL when clips are retained. |
 | Crash reporting | Client queues scrubbed fatal/nonfatal errors and posts them to `POST /api/v1/client-crashes`. |
 | Lifetime IAP | Paywall shows `$rc_lifetime` only when RevenueCat returns a live package with a price. Prices are never hardcoded. Existing lifetime buyers already receive Pro through the entitlement. |
