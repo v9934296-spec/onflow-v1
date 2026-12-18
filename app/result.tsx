@@ -15,7 +15,7 @@ import {
 } from "@/domain/resultLoad";
 import { getOutbox } from "@/store/outbox";
 import { useAuthStore } from "@/store/authStore";
-import { pollJob, setOutboxOutcome } from "@/store/upload";
+import { pollJob } from "@/store/upload";
 import { queryClient } from "@/store/queryClient";
 import { recordOutcome } from "@/store/attempts";
 import { closeSession } from "@/store/sessionActions";
@@ -53,12 +53,13 @@ export default function ResultScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const currentUserId = useAuthStore((s) => s.userId);
-  const selectedTrick = useSessionStore((s) => s.trick);
+  const saveLock = useRef(false);
+  const [saveError, setSaveError] = useState(false);
   const session = useSessionStore((s) => s.session);
   const confirmed = useSessionAttemptsStore((s) => s.confirmed);
   const pending = useSessionAttemptsStore((s) => s.pending);
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(() =>
-    completedResult(queryClient.getQueryData<AnalysisResult>(["result", clipId])),
+    completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId])),
   );
   const [phase, setPhase] = useState<ResultLoadPhase>(analysis ? "ready" : "loading");
   const [errorKind, setErrorKind] = useState<CatalogErrorKind | null>(null);
@@ -72,7 +73,8 @@ export default function ResultScreen() {
   const [row, setRow] = useState<OutboxRow | null>(null);
   const [localFileExists, setLocalFileExists] = useState<boolean | null>(null);
   const [recorded, setRecorded] = useState(false);
-  const trick = row?.trick ?? selectedTrick;
+  const trick = row?.trick;
+  const canRecord = !!row?.sessionId && !!trick && row.state === "ready";
   const offline = useOffline();
   const wasOffline = useRef(offline);
 
@@ -80,7 +82,7 @@ export default function ResultScreen() {
     if (!localId) return;
     let cancelled = false;
     void getOutbox(localId).then((found) => {
-      if (cancelled || !found || found.ownerUserId !== currentUserId) return;
+      if (cancelled || !found || found.ownerUserId !== currentUserId || found.sealedUntil || found.clipId !== clipId) return;
       setRow(found);
       if (found.outcome) {
         setOutcome(found.outcome);
@@ -90,7 +92,7 @@ export default function ResultScreen() {
     return () => {
       cancelled = true;
     };
-  }, [localId, currentUserId]);
+  }, [localId, currentUserId, clipId]);
 
 
   useEffect(() => {
@@ -107,7 +109,7 @@ export default function ResultScreen() {
   }, [row?.localUri, playbackKey]);
 
   useEffect(() => {
-    const hit = completedResult(queryClient.getQueryData<AnalysisResult>(["result", clipId]));
+    const hit = completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]));
     if (hit) {
       setAnalysis(hit);
       setPhase("ready");
@@ -141,7 +143,7 @@ export default function ResultScreen() {
       setErrorKind(view.errorKind);
       if (view.analysis) {
         setAnalysis(view.analysis);
-        queryClient.setQueryData(["result", clipId], view.analysis);
+        queryClient.setQueryData(["result", currentUserId, clipId], view.analysis);
       }
       if (view.keepPolling) {
         timer = setTimeout(() => void tick(), jobPollDelayMs(Date.now() - started));
@@ -153,7 +155,7 @@ export default function ResultScreen() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [clipId, retryNonce]);
+  }, [clipId, retryNonce, currentUserId]);
 
   useEffect(() => {
     if (wasOffline.current && !offline && phase === "failed" && errorKind === "offline") {
@@ -166,18 +168,18 @@ export default function ResultScreen() {
   const resultLeave = leaveDecision({
     screen: "result",
     busy: saving,
-    outcomeRecorded: outcome != null,
+    outcomeRecorded: recorded || outcome == null,
   });
   useLeaveGuard(phase === "ready" ? resultLeave : "allow", () => setConfirmLeave(true));
 
   // This clip's attempt number: the one being recorded now.
   const attemptNumber = useMemo(() => {
-    if (recorded || !trick || !session) return null;
+    if (recorded || !trick || !session || session.id !== row?.sessionId) return null;
     return nextAttemptNumber(
       attemptsForSession(mergeAttempts(confirmed, pending), session.id),
       trick.trickId,
     );
-  }, [recorded, trick, session, confirmed, pending]);
+  }, [recorded, trick, session, confirmed, pending, row]);
 
   if (phase !== "ready" || !analysis) {
     return (
@@ -222,7 +224,7 @@ export default function ResultScreen() {
   }
 
   const disagrees =
-    analysis.engineLanded != null &&
+    recorded && analysis.engineLanded != null && analysis.engineLanded !== "unclear" &&
     outcome != null &&
     (analysis.engineLanded === "yes") !== (outcome === "landed");
 
@@ -294,13 +296,24 @@ export default function ResultScreen() {
 
         <OnFlowDivider weight="rule" />
 
-        <View style={{ paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.sm }}>
-          <Text style={{ ...textStyle.h2, color: color.textPrimary }}>
-            {outcomePrompt.toUpperCase()}
+        {recorded && outcome ? (
+          <Text style={{ ...textStyle.body, color: color.textPrimary, padding: space.lg }}>
+            Your call · {outcomeCopy[outcome].label}
           </Text>
-        </View>
-        <OutcomeSelector value={outcome} onChange={(next) => (recorded ? undefined : setOutcome(next))} />
-        <OnFlowDivider />
+        ) : canRecord ? (
+          <>
+            <Text style={{ ...textStyle.h2, color: color.textPrimary, padding: space.lg }}>
+              {outcomePrompt.toUpperCase()}
+            </Text>
+            <OutcomeSelector value={outcome} onChange={(next) => { if (!saving) setOutcome(next); }} />
+            {outcome ? (
+              <OnFlowButton label="Save to History" disabled={saving} onPress={() => void go("/history")} />
+            ) : null}
+          </>
+        ) : null}
+        {saveError ? <Text accessibilityRole="alert" style={{ ...textStyle.body, color: color.red }}>
+          Couldn’t confirm this outcome. Check sync status in History.
+        </Text> : null}
 
         {disagrees && outcome ? (
           <View style={{ paddingHorizontal: space.lg, paddingTop: space.md }}>
@@ -321,6 +334,8 @@ export default function ResultScreen() {
           gap: space.sm,
         }}
       >
+        {session && row?.sessionId === session.id ? (
+          <>
         <OnFlowButton
           label="Next attempt"
           size="hero"
@@ -344,15 +359,17 @@ export default function ResultScreen() {
             onPress={() => setConfirmEnd(true)}
           />
         </View>
+          </>
+        ) : <OnFlowButton label="History" disabled={saving} onPress={() => void go("/history")} />}
       </View>
 
       <ConfirmDialog
         visible={confirmLeave}
-        title="Record what happened?"
-        body="Nothing is saved for this attempt until you make the call. The clip stays either way."
-        primaryLabel="Go back"
+        title="Save your call?"
+        body="The clip stays in History either way."
+        primaryLabel="Save and leave"
         secondaryLabel="Leave without recording"
-        onPrimary={() => setConfirmLeave(false)}
+        onPrimary={() => { setConfirmLeave(false); void go("/history"); }}
         onSecondary={() => {
           setConfirmLeave(false);
           router.replace("/flow");
@@ -371,7 +388,7 @@ export default function ResultScreen() {
         onPrimary={() => {
           setConfirmEnd(false);
           void (async () => {
-            await save();
+            if (!(await save())) return;
             await closeSession();
             router.replace("/flow");
           })();
@@ -382,21 +399,30 @@ export default function ResultScreen() {
   );
 
   /** Persisted locally before the request; queued when offline. Never lost. */
-  async function save(): Promise<void> {
-    if (!outcome || recorded) return;
+  async function save(): Promise<boolean> {
+    if (!outcome || recorded) return true;
+    if (!localId || !canRecord || saveLock.current) return false;
+    saveLock.current = true;
     setSaving(true);
-    await recordOutcome(outcome, row ? { sessionId: row.sessionId, trick } : undefined);
-    if (localId) await setOutboxOutcome(localId, outcome);
-    setRecorded(true);
-    setSaving(false);
+    setSaveError(false);
+    try {
+      const result = await recordOutcome(outcome, localId, clipId);
+      if (result === "saved" || result === "queued") {
+        setRecorded(true);
+        return true;
+      }
+      setSaveError(true);
+      return false;
+    } catch {
+      setSaveError(true);
+      return false;
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
+    }
   }
 
-  async function go(to: "/capture" | "/trick"): Promise<void> {
-    if (!outcome) {
-      setConfirmLeave(true);
-      return;
-    }
-    await save();
-    router.replace(to);
+  async function go(to: "/capture" | "/trick" | "/history"): Promise<void> {
+    if (await save()) router.replace(to);
   }
 }
