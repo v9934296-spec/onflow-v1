@@ -3,8 +3,8 @@ Attach optional playback URLs to completed clip-review results — no synthesize
 
 Sources (in order of precedence for video):
   1. Sanitized HTTPS/HTTP URLs found in clip job metadata (client or gateway-supplied).
-  2. S3-compatible presigned GET URLs when ``ONFLOW_CLIP_PLAYBACK_PRESIGNED_TTL_SECONDS`` > 0
-     and uploads use configured S3 storage (objects are retained instead of deleted).
+  2. S3-compatible presigned GET URLs when playback TTL > 0, or when clips are retained
+     until account deletion (objects stay; a temporary URL is minted for replay).
 """
 from __future__ import annotations
 
@@ -96,10 +96,26 @@ def extract_playback_from_metadata(meta: dict[str, Any]) -> tuple[str | None, st
     return video, thumb
 
 
+def playback_ttl_seconds(settings: Settings) -> int:
+    ttl = int(getattr(settings, "clip_playback_presigned_ttl_seconds", 0) or 0)
+    if ttl > 0:
+        return ttl
+    if bool(getattr(settings, "clip_retain_until_account_deletion", False)):
+        return 3600
+    return 0
+
+
+def should_retain_upload_blob(settings: Settings | None = None) -> bool:
+    cfg = settings or get_settings()
+    if bool(getattr(cfg, "clip_retain_until_account_deletion", False)):
+        return True
+    return int(getattr(cfg, "clip_playback_presigned_ttl_seconds", 0) or 0) > 0
+
+
 def _presigned_playback_from_s3(storage_key: str, settings: Settings) -> str | None:
     if not storage_key.strip():
         return None
-    ttl = int(settings.clip_playback_presigned_ttl_seconds or 0)
+    ttl = playback_ttl_seconds(settings)
     if ttl <= 0:
         return None
     bucket = settings.s3_bucket.strip()
@@ -142,14 +158,14 @@ def merge_playback_hints_into_result(
     Mutates ``result`` in-place with canonical ``video_playback_url`` / ``thumbnail_url`` when safe.
 
     Returns:
-        ``True`` if object storage blobs must be retained (presigned replay enabled).
+        ``True`` if object storage blobs must be retained (policy retention or presigned replay).
         Callers must skip remote delete when this is ``True``.
     """
     cfg = settings or get_settings()
 
     vid, thumb = extract_playback_from_metadata(clip_metadata)
 
-    skip_remote_delete = False
+    skip_remote_delete = should_retain_upload_blob(cfg)
     existing_video = sanitize_public_media_url(result.get("video_playback_url"))  # type: ignore[arg-type]
     existing_thumb = sanitize_public_media_url(result.get("thumbnail_url"))  # type: ignore[arg-type]
 

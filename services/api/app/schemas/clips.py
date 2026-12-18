@@ -223,6 +223,7 @@ class ClipHistoryItem(BaseModel):
 
 class ClipHistoryList(BaseModel):
     clips: list[ClipHistoryItem] = Field(default_factory=list)
+    next_cursor: str | None = None
 
 
 class ClipInitiateUploadRequest(BaseModel):

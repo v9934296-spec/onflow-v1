@@ -13,6 +13,8 @@ import {
 import { inspectVideo } from "./inspectVideo";
 import { stanceWire } from "../domain/tricks";
 import { compressionContract } from "../domain/compression";
+import { prepareOwnedClip } from "./prepareClip";
+import { hasPendingSessionCreate, syncPendingSessionCreates } from "./sessionActions";
 import { getOutbox, listRecoverable, upsertOutbox } from "./outbox";
 import { useAuthStore } from "./authStore";
 import { mintClipId } from "../domain/mappers/ids";
@@ -123,25 +125,38 @@ async function runUnlocked(localId: string): Promise<OutboxRow | null> {
   if (existing.state === "ready" || existing.state === "cancelled" || existing.state === "failed_permanent") {
     return existing;
   }
-  const ceiling = rejectIfOverCeiling(existing);
+  await syncPendingSessionCreates();
+  const owner = useAuthStore.getState().userId;
+  if (owner && existing.sessionId && hasPendingSessionCreate(owner, existing.sessionId)) {
+    const waiting = withRetry(existing, "offline");
+    await persistActive(waiting);
+    return waiting;
+  }
+  const prepared = await prepareOwnedClip(existing.localUri, existing.sizeBytes);
+  let working = existing;
+  if (prepared.sizeBytes !== existing.sizeBytes) {
+    working = { ...existing, sizeBytes: prepared.sizeBytes };
+    await persistActive(working);
+  }
+  const ceiling = rejectIfOverCeiling(working);
   if (ceiling) {
     await persistActive(ceiling);
     return ceiling;
   }
-  if (existing.state === "analyzing" && existing.clipId) {
-    return settleJob(existing);
+  if (working.state === "analyzing" && working.clipId) {
+    return settleJob(working);
   }
   if (
-    existing.clipId &&
-    (existing.state === "uploading" || existing.state === "uploaded" || existing.state === "requesting_analysis" || existing.state === "failed_retryable")
+    working.clipId &&
+    (working.state === "uploading" || working.state === "uploaded" || working.state === "requesting_analysis" || working.state === "failed_retryable")
   ) {
     // Only bytesUploaded=0 proves a PUT was attempted but not confirmed.
     // Older completed-upload records can have null bytesUploaded; do not
     // refresh/re-PUT those because they are already in analysis recovery.
-    if (existing.bytesUploaded === 0) return resumeUpload(existing);
-    return completePipeline(existing);
+    if (working.bytesUploaded === 0) return resumeUpload(working);
+    return completePipeline(working);
   }
-  return initiatePipeline(existing);
+  return initiatePipeline(working);
 }
 
 async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {

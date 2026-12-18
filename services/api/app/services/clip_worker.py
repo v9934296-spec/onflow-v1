@@ -29,7 +29,10 @@ from app.repositories.clip_jobs import ClipJobRepository
 from app.schemas.gemini_analysis import GeminiClipAnalysis
 from app.services.beta_observability import log_beta
 from app.services.clip_retention import retain_clip
-from app.services.clip_playback_hints import merge_playback_hints_into_result
+from app.services.clip_playback_hints import (
+    merge_playback_hints_into_result,
+    should_retain_upload_blob,
+)
 from app.services.clip_quota import (
     begin_quota_release,
     identity_repository_for_worker,
@@ -245,10 +248,18 @@ async def _cleanup_upload(
     skip_remote_delete: bool = False,
 ) -> None:
     """Delete the uploaded video from storage after processing. Non-fatal if it fails."""
-    # Clean local temp file if it exists
+    # Clean local temp file if it exists. When clips are retained, LocalStorage
+    # uses the upload path itself as ``file_path`` — do not delete that object.
     try:
         p = Path(file_path) if not isinstance(file_path, Path) else file_path
-        if p.is_file():
+        keep_local_object = False
+        if skip_remote_delete and storage_key:
+            local_object = Path(get_settings().upload_dir) / storage_key
+            try:
+                keep_local_object = p.resolve() == local_object.resolve()
+            except OSError:
+                keep_local_object = False
+        if p.is_file() and not keep_local_object:
             p.unlink()
             logger.info("Cleaned up local file: %s", p.name)
     except OSError:
@@ -384,7 +395,7 @@ async def finalize_completed_clip_job(
         clip_metadata=meta,
         storage_key=storage_key or "",
         settings=settings,
-    )
+    ) or should_retain_upload_blob(settings)
     _maybe_attach_attempt_compare(
         result,
         user_id=effective_user_id,
@@ -583,7 +594,11 @@ async def run_clip_job(
                     "event=clip_job_failed failure_reason=%s",
                     FAILURE_VIDEO_UNREADABLE,
                 )
-                await _cleanup_upload(file_path, storage_key)
+                await _cleanup_upload(
+                    file_path,
+                    storage_key,
+                    skip_remote_delete=should_retain_upload_blob(),
+                )
                 return
 
             settings = get_settings()
@@ -612,7 +627,11 @@ async def run_clip_job(
                     "event=clip_job_failed failure_reason=%s",
                     FAILURE_VIDEO_UNREADABLE,
                 )
-                await _cleanup_upload(file_path, storage_key)
+                await _cleanup_upload(
+                    file_path,
+                    storage_key,
+                    skip_remote_delete=should_retain_upload_blob(),
+                )
                 return
 
             cam = ClipAnalysisMetadata.from_job_upload(
@@ -846,7 +865,11 @@ async def run_clip_job(
                 _sync_v1_clip_terminal(job_id, failed=True)
             log_beta("beta_job_failed", job_id=job_id, failure_reason="internal_error")
             logger.info("event=clip_job_failed failure_reason=internal_error")
-            await _cleanup_upload(file_path, storage_key)
+            await _cleanup_upload(
+                file_path,
+                storage_key,
+                skip_remote_delete=should_retain_upload_blob(),
+            )
     finally:
         if lease_stop is not None:
             lease_stop.set()

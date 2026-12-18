@@ -5,11 +5,11 @@ from collections import Counter, defaultdict
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
-from app.models import MilestoneModel, TrickStatModel
+from app.models import MilestoneModel, SessionAttemptModel, SkateSessionModel, TrickStatModel
 from app.services.progression_overview import build_progression_overview
 from app.services.whats_next import build_whats_next
 from app.services.stats_logic import (
@@ -95,6 +95,40 @@ def get_whats_next(
     )
     rows = list(db.exec(stmt))
     return build_whats_next(rows)
+
+
+@router.get("/record")
+def get_record_stats(
+    user_id: str = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, int]:
+    """Three core Profile statistics from skater-reported attempts, never engine guesses."""
+    sessions = int(
+        db.exec(
+            select(func.count(SkateSessionModel.id)).where(
+                SkateSessionModel.user_id == user_id,
+                SkateSessionModel.deleted_at.is_(None),  # type: ignore[union-attr]
+            )
+        ).one()
+    )
+    attempts = int(
+        db.exec(
+            select(func.count(SessionAttemptModel.id)).where(
+                SessionAttemptModel.user_id == user_id,
+                SessionAttemptModel.deleted_at.is_(None),  # type: ignore[union-attr]
+            )
+        ).one()
+    )
+    landed = int(
+        db.exec(
+            select(func.count(SessionAttemptModel.id)).where(
+                SessionAttemptModel.user_id == user_id,
+                SessionAttemptModel.deleted_at.is_(None),  # type: ignore[union-attr]
+                SessionAttemptModel.outcome == "landed",
+            )
+        ).one()
+    )
+    return {"sessions": sessions, "attempts": attempts, "landed": landed}
 
 
 @router.get("/tricks")

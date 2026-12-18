@@ -26,6 +26,7 @@ import {
   resumeStep,
 } from "@/domain/skaterProfile";
 import { color } from "@/ui/tokens";
+import { installCrashReporting } from "@/store/crashReporting";
 
 /**
  * Routes on authentication plus server-confirmed onboarding. A profile that is
@@ -46,6 +47,7 @@ function AuthGate({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
+    installCrashReporting();
     void initOutbox();
     void hydrate();
   }, [hydrate]);
@@ -145,6 +147,7 @@ export default function RootLayout() {
           <Stack.Screen name="analyzing" options={{ gestureEnabled: false }} />
           <Stack.Screen name="result" options={{ gestureEnabled: false }} />
           <Stack.Screen name="personalization" />
+          <Stack.Screen name="session-recap" />
           <Stack.Screen name="paywall" options={{ presentation: "modal" }} />
         </Stack>
       </AuthGate>

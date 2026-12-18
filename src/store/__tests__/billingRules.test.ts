@@ -6,10 +6,11 @@ import {
 } from "../billingRules";
 
 describe("billing rules", () => {
-  it("shows only monthly and annual packages on the launch paywall", () => {
+  it("shows monthly, annual, and a live lifetime package on the paywall", () => {
     expect(isPaywallPackageIdentifier("$rc_monthly")).toBe(true);
     expect(isPaywallPackageIdentifier("$rc_annual")).toBe(true);
-    expect(isPaywallPackageIdentifier("$rc_lifetime")).toBe(false);
+    expect(isPaywallPackageIdentifier("$rc_lifetime")).toBe(true);
+    expect(isPaywallPackageIdentifier("$rc_weekly")).toBe(false);
   });
 
   it("requires the configured Pro entitlement to be active", () => {
