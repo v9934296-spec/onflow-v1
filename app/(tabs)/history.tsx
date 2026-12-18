@@ -1,4 +1,4 @@
-import { Pressable, Text } from "react-native";
+import { Pressable, ScrollView, Text } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { color, space, textStyle } from "@/ui/tokens";
 import { EmptyState } from "@/ui/components/States";
@@ -24,6 +24,8 @@ export default function HistoryScreen() {
   const dismissDead = useSessionAttemptsStore((s) => s.dismissDead);
   const sessionEndPending = useSessionStore((s) => s.pendingEnd != null);
   const offline = useOffline();
+  const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
   const [rows, setRows] = useState<OutboxRow[]>([]);
   const [clipsQueued, setClipsQueued] = useState(0);
   const [serverRows, setServerRows] = useState<ClipHistoryItem[]>([]);
@@ -38,13 +40,17 @@ export default function HistoryScreen() {
       let active = true;
       const refresh = () => {
         void listOutboxForUser(userId).then((next) => {
-          if (active) setRows(next);
+          if (active) setRows(next.filter((r) => r.state !== "cancelled")
+            .sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt)));
         });
         void listRecoverable(userId).then((next) => {
           if (active) setClipsQueued(next.length);
         });
         void fetchServerClipHistory().then((res) => {
-          if (active && res.ok) setServerRows(res.data);
+          if (!active) return;
+          setLoading(false);
+          setUnavailable(!res.ok);
+          if (res.ok) setServerRows(res.data);
         });
       };
       refresh();
@@ -58,11 +64,12 @@ export default function HistoryScreen() {
   );
 
   return (
-    <ScreenSafeArea style={{ padding: space.xl, gap: space.md }}>
+    <ScreenSafeArea>
+      <ScrollView contentContainerStyle={{ padding: space.xl, gap: space.md }}>
       <ScreenHeader
         kicker="Record"
         title="HISTORY"
-        subtitle="Individual scores only. No averages, trends, or cross-provider comparison."
+        subtitle="Reopen a review or check a queued clip."
       />
       <SyncStatus
         queue={queue}
@@ -78,7 +85,12 @@ export default function HistoryScreen() {
           if (userId) dismissDead(userId, key);
         }}
       />
-      {rows.length === 0 && serverRows.length === 0 ? (
+      {loading || unavailable ? (
+        <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
+          {loading ? "Loading history…" : "Account history unavailable. Showing clips already loaded on this phone."}
+        </Text>
+      ) : null}
+      {!loading && !unavailable && rows.length === 0 && serverRows.length === 0 ? (
         <EmptyState title="No clips yet" body="Filmed attempts show up here with their real state — queued, uploading, analyzing, ready, or failed." />
       ) : (
         rows.map((row) => {
@@ -95,7 +107,7 @@ export default function HistoryScreen() {
             >
               <Text style={{ ...textStyle.mono, color: color.alum }}>{row.state.toUpperCase()}</Text>
               <Text style={{ ...textStyle.body, color: color.textPrimary }}>
-                {[row.trick?.canonicalName, row.mediaKind, `${Math.round(row.durationSeconds)}s`]
+                {[row.trick?.canonicalName, row.trick?.stance, row.outcome, new Date(row.capturedAt).toLocaleDateString(), `${Math.round(row.durationSeconds)}s`]
                   .filter(Boolean)
                   .join(" · ")}
               </Text>
@@ -123,6 +135,7 @@ export default function HistoryScreen() {
             </Text>
           </Pressable>
         ))}
+      </ScrollView>
     </ScreenSafeArea>
   );
 }
