@@ -1,89 +1,111 @@
-import { useEffect } from "react";
-import { Text, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Alert, Linking, ScrollView, Text } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import RevenueCatUI from "react-native-purchases-ui";
 import { color, space, textStyle } from "@/ui/tokens";
 import { Button } from "@/ui/components/Button";
 import { ErrorPanel } from "@/ui/components/States";
+import { LegalLinks } from "@/ui/components/LegalLinks";
 import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
+import { useOffline } from "@/ui/hooks/useOffline";
+import { useAuthStore } from "@/store/authStore";
 import { useBillingStore } from "@/store/billingStore";
 
 export default function PaywallScreen() {
   const router = useRouter();
-  const status = useBillingStore((s) => s.status);
-  const plans = useBillingStore((s) => s.plans);
-  const isPro = useBillingStore((s) => s.isPro);
-  const purchasing = useBillingStore((s) => s.purchasing);
-  const restoring = useBillingStore((s) => s.restoring);
-  const message = useBillingStore((s) => s.message);
-  const loadPlans = useBillingStore((s) => s.loadPlans);
-  const purchase = useBillingStore((s) => s.purchase);
-  const restore = useBillingStore((s) => s.restore);
+  const insets = useSafeAreaInsets();
+  const offline = useOffline();
+  const userId = useAuthStore((s) => s.userId);
+  const {
+    owner, identified, status, plans, remaining, isPro, syncing, purchasing,
+    restoring, message, identify, refresh, loadPlans, purchase, restore,
+  } = useBillingStore();
+  const [checking, setChecking] = useState(false);
+  const blocked = offline || checking || !!purchasing || restoring || !userId || owner !== userId;
+  const detail = { ...textStyle.bodySm, color: color.textSecondary };
+  const close = () => router.canGoBack() ? router.back() : router.replace("/profile");
 
-  useEffect(() => {
-    void loadPlans();
-  }, [loadPlans]);
+  const check = useCallback(async () => {
+    if (!userId || offline || owner !== userId) return;
+    setChecking(true);
+    try {
+      if (!useBillingStore.getState().identified) await identify(userId);
+      else await refresh();
+      if (useBillingStore.getState().identified && useAuthStore.getState().userId === userId) {
+        await loadPlans();
+      }
+    } finally {
+      setChecking(false);
+    }
+  }, [userId, owner, offline, identify, refresh, loadPlans]);
+
+  useEffect(() => { void check(); }, [check]);
+
+  async function manage() {
+    try {
+      await RevenueCatUI.presentCustomerCenter();
+      await check();
+    } catch {
+      try {
+        await Linking.openURL("https://apps.apple.com/account/subscriptions");
+      } catch {
+        Alert.alert("Subscriptions unavailable", "Open Subscriptions in your Apple Account settings.");
+      }
+    }
+  }
 
   return (
-    <ScreenSafeArea style={{ padding: space.xl, gap: space.lg, justifyContent: "center" }}>
-      <ScreenHeader kicker="Subscription" title={isPro ? "PRO ACTIVE" : "ONFLOW PRO"} />
-
-      {isPro ? (
-        <>
-          <Text style={{ ...textStyle.body, color: color.textSecondary }}>
-            Your account has Pro access.
-          </Text>
-          <Button label="Done" onPress={() => router.back()} />
-        </>
-      ) : (
-        <>
-          <Text style={{ ...textStyle.body, color: color.textSecondary }}>
-            More reviewed attempts. Keep your skate history moving with you.
-          </Text>
-
-          {(status === "unavailable" || status === "error") ? (
-            <ErrorPanel kind="store_unavailable" onPrimary={() => void loadPlans()} />
-          ) : null}
-
-          {status === "loading" ? (
-            <Text style={{ ...textStyle.mono, color: color.textTertiary }}>LOADING APP STORE…</Text>
-          ) : null}
-
-          {plans.map((plan) => (
-            <View key={plan.identifier} style={{ gap: space.xs }}>
-              <Button
-                label={`${plan.label} · ${plan.price}`}
-                loading={purchasing === plan.identifier}
-                disabled={purchasing !== null || restoring}
-                onPress={() => {
-                  void purchase(plan.identifier).then((activated) => {
-                    if (activated) router.back();
-                  });
-                }}
-              />
-            </View>
-          ))}
-
-          {message ? (
-            <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>{message}</Text>
-          ) : null}
-
-          <Button
-            label="Restore purchases"
-            variant="secondary"
-            loading={restoring}
-            disabled={purchasing !== null}
-            onPress={() => {
-              void restore().then((activated) => {
-                if (activated) router.back();
-              });
-            }}
-          />
-
-          <Text style={{ ...textStyle.bodySm, color: color.textTertiary }}>
-            Prices and renewal terms come from the App Store. Purchases are tied to your OnFlow account after sign-in.
-          </Text>
-        </>
-      )}
+    <ScreenSafeArea>
+      <ScrollView contentContainerStyle={{ padding: space.xl, paddingBottom: insets.bottom + space.xl, gap: space.lg }}>
+        <ScreenHeader kicker="Subscription" title={isPro && !syncing ? "PRO ACTIVE" : "ONFLOW PRO"} />
+        {offline ? (
+          <Text accessibilityRole="alert" style={detail}>Connect to the internet to check your plan, buy or restore a subscription.</Text>
+        ) : null}
+        {message ? <Text accessibilityRole="alert" style={detail}>{message}</Text> : null}
+        {isPro ? (
+          <>
+            {syncing ? <Button label="Retry sync" disabled={blocked} loading={checking} onPress={() => void check()} /> : null}
+            <Button label="Manage subscription" variant="secondary" disabled={blocked} onPress={() => void manage()} />
+          </>
+        ) : (
+          <>
+            <Text style={{ ...textStyle.body, color: color.textPrimary }}>
+              Get more clip reviews with OnFlow Pro.
+            </Text>
+            {remaining != null && !offline ? <Text style={detail}>Analyses remaining · {remaining}</Text> : null}
+            {checking ? <Text style={detail}>Checking your plan…</Text> : null}
+            {!offline && !checking && (!identified || status === "unavailable" || status === "error") ? (
+              <ErrorPanel kind="store_unavailable" onPrimary={() => void check()} />
+            ) : null}
+            {identified && !offline && status === "ready" ? (
+              <>
+                {plans.map((plan) => (
+                  <Button
+                    key={plan.identifier}
+                    label={`${plan.label} · ${plan.price}`}
+                    loading={purchasing === plan.identifier}
+                    disabled={blocked}
+                    onPress={() => void purchase(plan.identifier)}
+                  />
+                ))}
+                <Text style={detail}>
+                  Monthly or annual subscription, billed through your Apple ID. Renews automatically until cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in App Store Settings → Subscriptions.
+                </Text>
+              </>
+            ) : null}
+          </>
+        )}
+        <Button
+          label="Restore purchases"
+          variant="secondary"
+          loading={restoring}
+          disabled={blocked}
+          onPress={() => void restore()}
+        />
+        <LegalLinks />
+        <Button label="Done" variant="secondary" disabled={!!purchasing || restoring} onPress={close} />
+      </ScrollView>
     </ScreenSafeArea>
   );
 }

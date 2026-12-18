@@ -1,3 +1,4 @@
+import { isTerminal } from "../domain/outbox";
 import { mintLocalId } from "../domain/mappers/ids";
 import type { LocalId } from "../domain/types/ids";
 import type { OutboxRow } from "../domain/models";
@@ -13,21 +14,24 @@ function persist(): void {
 
 function ensureHydrated(): void {
   if (hydrated) return;
-  hydrated = true;
   const raw = kv.get(kvKeys.outbox);
-  if (!raw) return;
+  if (!raw) { hydrated = true; return; }
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return;
+    if (!Array.isArray(parsed)) throw new Error("Invalid outbox");
+    let incompatible = false;
     for (const item of parsed) {
-      if (!item || typeof item !== "object") continue;
+      if (!item || typeof item !== "object") { incompatible = true; continue; }
       const row = item as OutboxRow;
-      if (row.schemaVersion !== SCHEMA_VERSION || typeof row.localId !== "string") continue;
+      if (row.schemaVersion !== SCHEMA_VERSION || typeof row.localId !== "string") { incompatible = true; continue; }
       rows.set(row.localId, row);
     }
+    if (incompatible) kv.set("onflow.recovery.outbox", raw);
   } catch {
+    kv.set("onflow.recovery.outbox", raw);
     kv.delete(kvKeys.outbox);
   }
+  hydrated = true;
 }
 
 export async function initOutbox(): Promise<void> {
@@ -36,9 +40,17 @@ export async function initOutbox(): Promise<void> {
 
 export async function upsertOutbox(row: OutboxRow): Promise<void> {
   ensureHydrated();
-  if (row.schemaVersion !== SCHEMA_VERSION) return;
+  if (row.schemaVersion !== SCHEMA_VERSION) throw new Error("Unsupported outbox version");
+  const previous = rows.get(row.localId);
+  if (previous && previous.ownerUserId !== row.ownerUserId) throw new Error("Outbox ownership mismatch");
   rows.set(row.localId, row);
-  persist();
+  try {
+    persist();
+  } catch (error) {
+    if (previous) rows.set(row.localId, previous);
+    else rows.delete(row.localId);
+    throw error;
+  }
 }
 
 export async function getOutbox(localId: string): Promise<OutboxRow | null> {
@@ -48,7 +60,7 @@ export async function getOutbox(localId: string): Promise<OutboxRow | null> {
 
 export async function listOutboxForUser(userId: string): Promise<OutboxRow[]> {
   ensureHydrated();
-  return [...rows.values()].filter((row) => row.ownerUserId === userId);
+  return [...rows.values()].filter((row) => row.ownerUserId === userId && row.sealedUntil == null);
 }
 
 export async function listRecoverable(userId: string): Promise<OutboxRow[]> {
@@ -61,17 +73,11 @@ export async function listRecoverable(userId: string): Promise<OutboxRow[]> {
 }
 
 /** Drops the outbox reference only. Imported camera-roll files are never touched. */
-export async function cancelOutbox(localId: string): Promise<void> {
-  const row = await getOutbox(localId);
-  if (!row) return;
+export async function cancelOutbox(localId: string, ownerUserId: string): Promise<void> {
+  ensureHydrated();
+  const row = rows.get(localId);
+  if (!row || row.ownerUserId !== ownerUserId || isTerminal(row)) return;
   await upsertOutbox({ ...row, state: "cancelled", errorKind: null });
-}
-
-export async function discardRecoverable(userId: string): Promise<void> {
-  const recoverable = await listRecoverable(userId);
-  for (const row of recoverable) {
-    await cancelOutbox(row.localId);
-  }
 }
 
 export async function sealedRowsForOtherAccount(signedInUserId: string): Promise<OutboxRow[]> {
@@ -80,27 +86,60 @@ export async function sealedRowsForOtherAccount(signedInUserId: string): Promise
 }
 
 
-/** Account deletion: erase only this account's app-owned footage and outbox rows.
- * Never touch a camera-roll original or another skater's rows.
- */
-export async function purgeOutboxForUser(userId: string): Promise<void> {
+export const RETENTION_DAYS = 30;
+
+export function sealAccountMedia(userId: string, now = Date.now()) {
   ensureHydrated();
-  const FileSystem = await import("expo-file-system");
-  const ownedDirectory = FileSystem.documentDirectory
-    ? `${FileSystem.documentDirectory}onflow/queued-clips/`
-    : null;
-  for (const row of [...rows.values()]) {
-    if (row.ownerUserId !== userId) continue;
-    if (ownedDirectory && row.localUri.startsWith(ownedDirectory)) {
-      try {
-        await FileSystem.deleteAsync(row.localUri, { idempotent: true });
-      } catch {
-        // Continue deleting the account's metadata when a file is already gone.
-      }
+  const sealedUntil = now + RETENTION_DAYS * 86_400_000;
+  for (const [id, row] of rows) {
+    if (row.ownerUserId === userId && row.sealedUntil == null) {
+      rows.set(id, { ...row, sealedUntil });
     }
-    rows.delete(row.localId);
   }
   persist();
+}
+
+async function removeOwnedCopy(row: OutboxRow) {
+  const fs = await import("expo-file-system");
+  if (!fs.documentDirectory) throw new Error("Documents unavailable");
+  const extension = row.mimeType === "video/quicktime" ? "mov" : "mp4";
+  const owned = `${fs.documentDirectory}onflow/queued-clips/${encodeURIComponent(row.localId)}.${extension}`;
+  // A legacy library reference, even with a forged relative path, isn't ours.
+  if (row.localUri === owned) await fs.deleteAsync(owned, { idempotent: true });
+}
+
+/** Run before resuming the outbox. Returning in time unseals only this account. */
+export async function restoreAccountMedia(userId: string | null, now = Date.now()) {
+  ensureHydrated();
+  let changed = false;
+  for (const [id, row] of rows) {
+    if (row.sealedUntil == null) continue;
+    if (now >= row.sealedUntil) {
+      try {
+        await removeOwnedCopy(row);
+      } catch {
+        // Keep this row sealed. A transient filesystem error must not block sign-in.
+        continue;
+      }
+      if (rows.get(id) !== row) continue;
+      rows.delete(id);
+      changed = true;
+    } else if (row.ownerUserId === userId) {
+      rows.set(id, { ...row, sealedUntil: undefined });
+      changed = true;
+    }
+  }
+  if (changed) persist();
+}
+
+export async function purgeOutboxForUser(userId: string): Promise<void> {
+  ensureHydrated();
+  for (const [id, row] of rows) {
+    if (row.ownerUserId !== userId) continue;
+    await removeOwnedCopy(row);
+    rows.delete(id);
+    persist();
+  }
 }
 
 export function newLocalId(): LocalId {

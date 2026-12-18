@@ -10,12 +10,36 @@ import {
   retryFrom,
   toCatalogErrorKind,
 } from "../domain/outbox";
+import { inspectVideo } from "./inspectVideo";
 import { stanceWire } from "../domain/tricks";
 import { compressionContract } from "../domain/compression";
 import { getOutbox, listRecoverable, upsertOutbox } from "./outbox";
+import { useAuthStore } from "./authStore";
 import { mintClipId } from "../domain/mappers/ids";
 
 const inFlight = new Set<string>();
+
+export async function getOwnedRow(localId: string): Promise<OutboxRow | null> {
+  const row = await getOutbox(localId);
+  return row && row.sealedUntil == null && row.ownerUserId === useAuthStore.getState().userId ? row : null;
+}
+
+// Stop a stale task at each network and persistence boundary. A late response
+// must never recreate a purged clip or overwrite an explicit cancellation.
+class WorkStopped extends Error {}
+
+async function assertActive(row: OutboxRow) {
+  const current = await getOutbox(row.localId);
+  if (row.ownerUserId !== useAuthStore.getState().userId ||
+      current?.ownerUserId !== row.ownerUserId || current.sealedUntil != null || current.state === "cancelled") {
+    throw new WorkStopped();
+  }
+}
+
+async function persistActive(row: OutboxRow) {
+  await assertActive(row);
+  await upsertOutbox(row);
+}
 
 const PIPELINE_STATES = new Set([
   "pending",
@@ -28,6 +52,13 @@ const PIPELINE_STATES = new Set([
 ]);
 
 function rejectIfOverCeiling(row: OutboxRow): OutboxRow | null {
+  if (row.mimeType !== "video/mp4" && row.mimeType !== "video/quicktime") {
+    return withPermanent(row, "clip_unsupported_type");
+  }
+  if (!Number.isFinite(row.durationSeconds) || row.durationSeconds <= 0 ||
+      !Number.isSafeInteger(row.sizeBytes) || row.sizeBytes <= 0) {
+    return withPermanent(row, "clip_unreadable");
+  }
   if (row.durationSeconds > compressionContract.maxDurationSeconds) {
     return { ...row, state: "failed_permanent", errorKind: "clip_too_long" };
   }
@@ -64,28 +95,37 @@ function applyHttpFailure(row: OutboxRow, error: ApiError, fallback: "upload_fai
   const state = classifyHttpFailure(error.status ?? 0);
   const errorKind = fromApiError(error, fallback);
   if (state === "failed_permanent" || errorKind === "quota_exhausted" || errorKind === "tier_gate") return withPermanent(row, errorKind);
-  return withRetry(row, errorKind);
+  const retry = withRetry(row, errorKind);
+  const seconds = error.retryAfterSeconds;
+  if (!seconds || !Number.isFinite(seconds)) return retry;
+  const retryMs = Math.min(8.64e15, Date.now() + seconds * 1000);
+  return { ...retry, nextRetryAt: new Date(Math.max(Date.parse(retry.nextRetryAt!), retryMs)).toISOString() };
 }
 
 export async function runOutboxRow(localId: string): Promise<OutboxRow | null> {
-  if (inFlight.has(localId)) return getOutbox(localId);
+  if (inFlight.has(localId)) return getOwnedRow(localId);
   inFlight.add(localId);
   try {
-    return await runUnlocked(localId);
+    const result = await runUnlocked(localId);
+    if (!result || result.ownerUserId !== useAuthStore.getState().userId) return null;
+    return result;
+  } catch (error) {
+    if (error instanceof WorkStopped) return null;
+    throw error;
   } finally {
     inFlight.delete(localId);
   }
 }
 
 async function runUnlocked(localId: string): Promise<OutboxRow | null> {
-  const existing = await getOutbox(localId);
+  const existing = await getOwnedRow(localId);
   if (!existing) return null;
   if (existing.state === "ready" || existing.state === "cancelled" || existing.state === "failed_permanent") {
     return existing;
   }
   const ceiling = rejectIfOverCeiling(existing);
   if (ceiling) {
-    await upsertOutbox(ceiling);
+    await persistActive(ceiling);
     return ceiling;
   }
   if (existing.state === "analyzing" && existing.clipId) {
@@ -106,13 +146,21 @@ async function runUnlocked(localId: string): Promise<OutboxRow | null> {
 
 async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
   let row: OutboxRow = { ...existing, state: "presigning", errorKind: null };
-  await upsertOutbox(row);
+  await persistActive(row);
 
+  const video = await inspectVideo(row.localUri);
+  if (!video || video.duration > compressionContract.maxDurationSeconds) {
+    const failed = withPermanent(row, video ? "clip_too_long" : "clip_unreadable");
+    await persistActive(failed);
+    return failed;
+  }
+  row = { ...row, durationSeconds: video.duration };
+  await assertActive(row);
   const initiated = await initiateUpload({
     sessionId: row.sessionId ?? undefined,
     durationSeconds: row.durationSeconds,
-    widthPx: compressionContract.longEdgePx,
-    heightPx: compressionContract.longEdgePx,
+    widthPx: video.width,
+    heightPx: video.height,
     contentType: row.mimeType,
     sizeBytes: row.sizeBytes,
     capturedAt: row.capturedAt,
@@ -121,13 +169,13 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
   });
   if (!initiated.ok) {
     row = applyHttpFailure(row, initiated.error, "upload_failed_retryable");
-    await upsertOutbox(row);
+    await persistActive(row);
     return row;
   }
 
   if (!isSignedUploadUrl(initiated.data.upload_url)) {
     row = withPermanent(row, "upload_failed_permanent");
-    await upsertOutbox(row);
+    await persistActive(row);
     return row;
   }
 
@@ -137,23 +185,25 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
     state: "uploading",
     bytesUploaded: 0,
   };
-  await upsertOutbox(row);
+  await persistActive(row);
 
+  await assertActive(row);
   const put = await putFile(initiated.data.upload_url, row.localUri, row.mimeType);
   if (!put.ok) {
     row = withRetry(row, "upload_failed_retryable");
-    await upsertOutbox(row);
+    await persistActive(row);
     return row;
   }
 
   row = { ...row, state: "requesting_analysis", bytesUploaded: row.sizeBytes };
-  await upsertOutbox(row);
+  await persistActive(row);
   return completePipeline(row, false);
 }
 
 /** Retry the original clip upload using a fresh presign (never create a second clip). */
 async function resumeUpload(existing: OutboxRow): Promise<OutboxRow> {
   if (!existing.clipId) return initiatePipeline(existing);
+  await assertActive(existing);
   const refreshed = await refreshUpload(existing.clipId);
   if (!refreshed.ok) {
     if (refreshed.error.status === 404) {
@@ -162,24 +212,25 @@ async function resumeUpload(existing: OutboxRow): Promise<OutboxRow> {
     }
     if (refreshed.error.status === 409) return completePipeline(existing, false);
     const failed = applyHttpFailure(existing, refreshed.error, "upload_failed_retryable");
-    await upsertOutbox(failed);
+    await persistActive(failed);
     return failed;
   }
   if (!isSignedUploadUrl(refreshed.data.upload_url)) {
     const failed = withPermanent(existing, "upload_failed_permanent");
-    await upsertOutbox(failed);
+    await persistActive(failed);
     return failed;
   }
   let row: OutboxRow = { ...existing, state: "uploading", errorKind: null, bytesUploaded: 0 };
-  await upsertOutbox(row);
+  await persistActive(row);
+  await assertActive(row);
   const put = await putFile(refreshed.data.upload_url, row.localUri, row.mimeType);
   if (!put.ok) {
     row = withRetry(row, "upload_failed_retryable");
-    await upsertOutbox(row);
+    await persistActive(row);
     return row;
   }
   row = { ...row, state: "requesting_analysis", bytesUploaded: row.sizeBytes };
-  await upsertOutbox(row);
+  await persistActive(row);
   return completePipeline(row, false);
 }
 
@@ -191,45 +242,50 @@ async function resumeUpload(existing: OutboxRow): Promise<OutboxRow> {
 async function completePipeline(existing: OutboxRow, allowReupload = true): Promise<OutboxRow> {
   if (!existing.clipId) return initiatePipeline(existing);
   let row: OutboxRow = { ...existing, state: "requesting_analysis", errorKind: null };
-  await upsertOutbox(row);
+  await persistActive(row);
 
+  await assertActive(row);
   const completed = await completeUpload(existing.clipId);
   if (!completed.ok) {
-    if (completed.error.status === 409) {
+    // Session validation runs before the server looks up an existing job.
+    if (completed.error.status === 409 &&
+        completed.error.code !== "capture_after_session_end" &&
+        completed.error.code !== "session_end_upload_window_expired") {
       row = { ...row, state: "analyzing", errorKind: null };
-      await upsertOutbox(row);
+      await persistActive(row);
       return row;
     }
     if (completed.error.status === 404 && allowReupload) {
       return initiatePipeline({ ...row, clipId: null, bytesUploaded: null });
     }
     row = applyHttpFailure(row, completed.error, "upload_failed_retryable");
-    await upsertOutbox(row);
+    await persistActive(row);
     return row;
   }
 
   row = { ...row, state: "analyzing" };
-  await upsertOutbox(row);
+  await persistActive(row);
   return row;
 }
 
 async function settleJob(row: OutboxRow): Promise<OutboxRow> {
   if (!row.clipId) return row;
+  await assertActive(row);
   const polled = await fetchClipJob(row.clipId);
   if (!polled.ok) {
     if (isTransientTransportKind(polled.error.kind)) return row;
     const next = withPermanent(row, fromApiError(polled.error, "analysis_failed"));
-    await upsertOutbox(next);
+    await persistActive(next);
     return next;
   }
   if (polled.data.status === "completed") {
     const next: OutboxRow = { ...row, state: "ready", errorKind: null };
-    await upsertOutbox(next);
+    await persistActive(next);
     return next;
   }
   if (polled.data.status === "failed") {
     const next = withPermanent(row, toCatalogErrorKind(polled.data.failureReason, "analysis_failed"));
-    await upsertOutbox(next);
+    await persistActive(next);
     return next;
   }
   return row;
@@ -237,10 +293,11 @@ async function settleJob(row: OutboxRow): Promise<OutboxRow> {
 
 /** Skater-initiated retry from Analyzing. No-op when retrying cannot help. */
 export async function retryOutboxRow(localId: string): Promise<OutboxRow | null> {
-  const row = await getOutbox(localId);
+  const row = await getOwnedRow(localId);
   if (!row) return null;
+  if (row.errorKind === "rate_limited" && !backoffDue(row.nextRetryAt)) return row;
   const next = retryFrom(row);
-  if (!next) return row;
+  if (!next || inFlight.has(localId)) return row;
   await upsertOutbox(next);
   return runOutboxRow(localId);
 }
@@ -249,8 +306,8 @@ export async function setOutboxOutcome(
   localId: string,
   outcome: "landed" | "missed",
 ): Promise<void> {
-  const row = await getOutbox(localId);
-  if (!row) return;
+  const row = await getOwnedRow(localId);
+  if (row?.state !== "ready" || row.outcome) return;
   await upsertOutbox({ ...row, outcome });
 }
 
@@ -263,6 +320,7 @@ export async function drainRecoverable(userId: string): Promise<void> {
   const recoverable = await listRecoverable(userId);
   const now = Date.now();
   for (const row of recoverable) {
+    if (useAuthStore.getState().userId !== userId) return;
     if (!PIPELINE_STATES.has(row.state)) continue;
     if (row.state === "failed_retryable" && !backoffDue(row.nextRetryAt, now)) continue;
     await runOutboxRow(row.localId);
@@ -288,6 +346,7 @@ async function putFile(
   try {
     const result = await FileSystem.uploadAsync(url, localUri, {
       httpMethod: "PUT",
+      sessionType: FileSystem.FileSystemSessionType.FOREGROUND,
       headers: { "Content-Type": mime },
       uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
     });
@@ -295,4 +354,13 @@ async function putFile(
   } catch {
     return { ok: false };
   }
+}
+
+/** Explicit retry after entitlement reconciliation. Quota remains server-enforced. */
+export async function retryAfterSync(localId: string) {
+  const row = await getOwnedRow(localId);
+  if (!row || row.state !== "failed_permanent" ||
+      (row.errorKind !== "tier_gate" && row.errorKind !== "quota_exhausted")) return;
+  await upsertOutbox({ ...row, state: row.clipId ? "requesting_analysis" : "pending", errorKind: null });
+  await runOutboxRow(localId);
 }

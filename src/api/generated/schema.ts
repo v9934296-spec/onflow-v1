@@ -31,9 +31,7 @@ export interface paths {
         };
         /**
          * Health
-         * @description Liveness plus whether clip-review providers are configured (no secret values).
-         *     When gemini_configured is false, free-tier jobs may complete with review_method
-         *     provider_unavailable. Pro tier requires twelvelabs_configured unless rollback flag is set.
+         * @description Liveness and Gemini configuration; both free and Pro reviews use Gemini.
          */
         get: operations["health_health_get"];
         put?: never;
@@ -381,6 +379,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/clips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Clips
+         * @description Recent account-owned clips, including after reinstall; no storage keys leaked.
+         */
+        get: operations["list_my_clips_api_v1_clips_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/clips/initiate-upload": {
         parameters: {
             query?: never;
@@ -392,6 +410,29 @@ export interface paths {
         put?: never;
         /** Initiate Clip Upload */
         post: operations["initiate_clip_upload_api_v1_clips_initiate_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clips/{clip_id}/refresh-upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Clip Upload
+         * @description Renew an upload URL for the original uncompleted clip (no new clip or charge).
+         *
+         *     Presigned URL expiry and failed PUTs must not create duplicate records. Only
+         *     the clip owner may renew; after completion the object must not be overwritten.
+         */
+        post: operations["refresh_clip_upload_api_v1_clips__clip_id__refresh_upload_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1099,6 +1140,28 @@ export interface components {
             updated_at: string;
             /** Estimated Analysis Completion At */
             estimated_analysis_completion_at?: string | null;
+        };
+        /** ClipHistoryItem */
+        ClipHistoryItem: {
+            /** Id */
+            id: string;
+            /** Session Id */
+            session_id?: string | null;
+            /** Trick Id */
+            trick_id?: string | null;
+            /** Stance */
+            stance?: string | null;
+            /** Upload Status */
+            upload_status: string;
+            /** Duration Seconds */
+            duration_seconds?: number | null;
+            /** Created At */
+            created_at: string;
+        };
+        /** ClipHistoryList */
+        ClipHistoryList: {
+            /** Clips */
+            clips?: components["schemas"]["ClipHistoryItem"][];
         };
         /** ClipInitiateUploadRequest */
         ClipInitiateUploadRequest: {
@@ -2705,6 +2768,37 @@ export interface operations {
             };
         };
     };
+    list_my_clips_api_v1_clips_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipHistoryList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     initiate_clip_upload_api_v1_clips_initiate_upload_post: {
         parameters: {
             query?: never;
@@ -2720,6 +2814,37 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipInitiateUploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_clip_upload_api_v1_clips__clip_id__refresh_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -60,24 +60,26 @@ export function mapClipJob(job: ClipJobInput): AnalysisResult {
 
   const videoReadable = quality?.video_readable ?? null;
   const motionDetected = quality?.motion_detected ?? null;
-  const gatedMechanics =
-    videoReadable === false || motionDetected === false ? [] : mechanics;
+  const canAssess = job.status === "completed" &&
+    (readiness === "usable" || readiness === "limited") &&
+    videoReadable !== false && motionDetected !== false;
 
   return {
     clipId: mintClipId(job.job_id),
     jobId: mintJobId(job.job_id),
     status: job.status,
     readiness,
-    score,
-    engineLanded: result?.landed ?? null,
+    score: canAssess ? score : null,
+    engineLanded: canAssess ? result?.landed ?? null : null,
     calledTrick: result?.clip_label ?? null,
-    reviewSummary: result?.review_summary ?? null,
+    // Preserve the server's explanation when it explicitly abstains.
+    reviewSummary: canAssess || readiness === "insufficient" ? result?.review_summary ?? null : null,
     uncertaintyNotes: result?.uncertainty_notes ?? [],
     processingNotes: result?.processing_notes ?? [],
-    primaryIssueLabel: result?.primary_issue_label ?? null,
-    bestCue: result?.best_cue ?? null,
+    primaryIssueLabel: canAssess ? result?.primary_issue_label ?? null : null,
+    bestCue: canAssess ? result?.best_cue ?? null : null,
     quality: { videoReadable, motionDetected },
-    mechanics: gatedMechanics,
+    mechanics: canAssess ? mechanics : [],
     videoPlaybackUrl: result?.video_playback_url ?? null,
     thumbnailUrl: result?.thumbnail_url ?? null,
     providerModel: result?.normalized_review?.model ?? null,

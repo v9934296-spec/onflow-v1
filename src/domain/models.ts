@@ -101,6 +101,7 @@ export interface OutboxRow {
   readonly schemaVersion: 1;
   readonly localId: LocalId;
   readonly ownerUserId: UserId;
+  readonly sealedUntil?: number;
   readonly clipId: ClipId | null;
   readonly sessionId: SessionId | null;
   readonly state: OutboxState;

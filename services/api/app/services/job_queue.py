@@ -5,9 +5,10 @@ import asyncio
 from typing import Any
 
 import structlog
+from arq.worker import func
 
 from app.core.config import get_settings
-from app.services.deletion_queue import hard_delete_user_clips
+from app.services.deletion_queue import HARD_DELETE_TIMEOUT_SECONDS, hard_delete_user_clips
 
 logger = structlog.get_logger(__name__)
 
@@ -169,7 +170,11 @@ class WorkerSettings:
     changes. ARQ reads these as class attributes, so resolve them at import time.
     """
 
-    functions = [process_clip_job, hard_delete_user_clips, reap_pending_clips_cron]
+    functions = [
+        process_clip_job,
+        func(hard_delete_user_clips, max_tries=3, timeout=HARD_DELETE_TIMEOUT_SECONDS + 10),
+        reap_pending_clips_cron,
+    ]
     cron_jobs = _worker_cron_jobs()
     max_jobs = _worker_max_jobs()
     job_timeout = _worker_job_timeout()

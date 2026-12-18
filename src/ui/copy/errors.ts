@@ -65,7 +65,7 @@ export const errorCopy: Record<ErrorKind, ErrorCopy> = {
   },
   clip_too_large: {
     title: "Clip is too large",
-    body: "This file is over the 100MB limit even after compression. Try a shorter attempt.",
+    body: "This file is over the 100MB limit. Try a shorter attempt.",
     primaryAction: "Film again",
   },
   clip_unsupported_type: {
@@ -100,8 +100,13 @@ export const errorCopy: Record<ErrorKind, ErrorCopy> = {
   },
   capture_after_session_end: {
     title: "Filmed after the session ended",
-    body: "This clip was filmed after the session closed, so it needs a session of its own.",
-    primaryAction: "Choose a session",
+    body: "This clip was filmed after the session closed. It’s still on your phone.",
+    primaryAction: "View history",
+  },
+  session_end_upload_window_expired: {
+    title: "Upload window closed",
+    body: "This session can no longer accept uploads. Your clip is still on your phone.",
+    primaryAction: "View history",
   },
   attempt_conflict: {
     title: "Already recorded",

@@ -1,35 +1,30 @@
-import type { Attempt, AttemptOutcome, SelectedTrick } from "../domain/models";
+import type { Attempt, AttemptOutcome } from "../domain/models";
 import { mintAttemptId } from "../domain/mappers/ids";
-import type { SessionId } from "../domain/types/ids";
 import { useAuthStore } from "./authStore";
 import { useSessionAttemptsStore } from "./sessionAttempts";
-import { useSessionStore } from "./sessionStore";
+import { getOutbox, upsertOutbox } from "./outbox";
 
-/**
- * Records the skater's call for the current trick in the current session.
- * The attempt is persisted locally before any request is made and stays
- * queued until the server accepts it — the outcome is never lost to a dropped
- * connection. Resolves true when the server has it, false when it is queued.
- *
- * `clip` pins the call to the clip's own session and trick (a result reopened
- * from History); without it the current session and selected trick are used.
- */
-export async function recordOutcome(
-  outcome: AttemptOutcome,
-  clip?: { sessionId: SessionId | null; trick: SelectedTrick | null },
-): Promise<boolean> {
-  const current = useSessionStore.getState();
-  const sessionId = clip ? clip.sessionId : current.session?.id ?? null;
-  const trick = clip ? clip.trick : current.trick;
-  const userId = useAuthStore.getState().userId;
-  if (!sessionId || !trick || !userId) return false;
+/** A repeat after interruption replays the identical attempt and original skate time. */
+export async function recordOutcome(outcome: AttemptOutcome, localId: string, clipId: string) {
+  const row = await getOutbox(localId);
+  const owner = useAuthStore.getState().userId;
+  if (!owner || row?.ownerUserId !== owner || row.sealedUntil || row.clipId !== clipId ||
+      !row.sessionId || !row.trick || row.state !== "ready" || row.outcome) return "unavailable";
   const attempt: Attempt = {
-    id: mintAttemptId(globalThis.crypto?.randomUUID?.() ?? `att-${Date.now()}`),
-    sessionId,
-    trickId: trick.trickId,
-    canonicalName: trick.canonicalName,
+    id: mintAttemptId(`clip-${row.localId}`),
+    sessionId: row.sessionId,
+    trickId: row.trick.trickId,
+    canonicalName: row.trick.canonicalName,
     outcome,
-    loggedAt: new Date().toISOString(),
+    loggedAt: row.capturedAt,
   };
-  return useSessionAttemptsStore.getState().record(userId, attempt);
+  const store = useSessionAttemptsStore;
+  const synced = await store.getState().record(owner, attempt);
+  if (useAuthStore.getState().userId !== owner) return "unavailable";
+  const pending = store.getState().queue.find((r) => r.attempt.id === attempt.id);
+  if (!synced && (!pending || pending.state === "dead" || pending.attempt.outcome !== outcome)) return "conflict";
+  const latest = await getOutbox(localId);
+  if (latest !== row || useAuthStore.getState().userId !== owner) return "unavailable";
+  await upsertOutbox({ ...row, outcome });
+  return synced ? "saved" : "queued";
 }

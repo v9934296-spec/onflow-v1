@@ -61,3 +61,23 @@ def test_sync_links_rc_customer_without_changing_tier(authed_client: TestClient)
     assert db.get_user_by_rc_customer("rc-customer-xyz") == "test-user-001"
     assert db.get_user_tier("test-user-001") == "free"
     assert resp.json()["tier"] == "free"
+
+
+def test_sync_never_overwrites_a_concurrent_webhook(authed_client: TestClient, monkeypatch) -> None:
+    _seed_free_user(authed_client)
+    db = authed_client.app.state.db
+    lookup = db.get_user_by_rc_customer
+
+    def webhook_during_lookup(customer_id: str):
+        db.set_user_tier("test-user-001", "pro")
+        return lookup(customer_id)
+
+    monkeypatch.setattr(db, "get_user_by_rc_customer", webhook_during_lookup)
+    response = authed_client.post(
+        "/api/v1/billing/sync",
+        json={"has_pro": False, "rc_app_user_id": "rc-customer-xyz"},
+    )
+    assert response.status_code == 200
+    assert response.json()["tier"] == "pro"
+    assert db.get_user_tier("test-user-001") == "pro"
+    assert lookup("rc-customer-xyz") == "test-user-001"

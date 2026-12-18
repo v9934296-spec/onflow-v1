@@ -1,54 +1,11 @@
-type MemoryKv = Map<string, string>;
+import { SQLiteStorage } from "expo-sqlite/kv-store";
+import { MMKV } from "react-native-mmkv";
 
-const memory: MemoryKv = new Map();
-
-let native:
-  | { getString: (k: string) => string | undefined; set: (k: string, v: string) => void; delete: (k: string) => void }
-  | null
-  | undefined;
-
-function adapter() {
-  if (native === undefined) {
-    try {
-      // Native only. Tests stay on the in-memory map.
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { MMKV } = require("react-native-mmkv") as {
-        MMKV: new () => {
-          getString: (k: string) => string | undefined;
-          set: (k: string, v: string) => void;
-          delete: (k: string) => void;
-        };
-      };
-      native = new MMKV();
-    } catch {
-      native = null;
-    }
-  }
-  return native;
-}
-
-export const kv = {
-  get(key: string): string | null {
-    const mmkv = adapter();
-    if (mmkv) return mmkv.getString(key) ?? null;
-    return memory.get(key) ?? null;
-  },
-  set(key: string, value: string): void {
-    const mmkv = adapter();
-    if (mmkv) {
-      mmkv.set(key, value);
-      return;
-    }
-    memory.set(key, value);
-  },
-  delete(key: string): void {
-    const mmkv = adapter();
-    if (mmkv) {
-      mmkv.delete(key);
-      return;
-    }
-    memory.delete(key);
-  },
+const native = new MMKV();
+const preferences = {
+  get(key: string): string | null { return native.getString(key) ?? null; },
+  set(key: string, value: string): void { native.set(key, value); },
+  delete(key: string): void { native.delete(key); },
 };
 
 export const kvKeys = {
@@ -71,6 +28,8 @@ export const kvKeys = {
  * returns.
  */
 export const kvUserKeys = {
+  recentTrickIds: (userId: string) => `onflow.recentTrickIds.v2.${userId}`,
+  trickUsage: (userId: string) => `onflow.trickUsage.v2.${userId}`,
   skaterProfile: (userId: string) => `onflow.skaterProfile.v1.${userId}`,
   onboardingDraft: (userId: string) => `onflow.onboardingDraft.v1.${userId}`,
   pendingAttempts: (userId: string) => `onflow.pendingAttempts.v1.${userId}`,
@@ -79,3 +38,34 @@ export const kvUserKeys = {
   selectedTrick: (userId: string) => `onflow.selectedTrick.v2.${userId}`,
   pendingSessionEnd: (userId: string) => `onflow.pendingSessionEnd.v2.${userId}`,
 } as const;
+
+const durable = new SQLiteStorage("onflow-work.db");
+
+function isMutation(key: string) {
+  return key === kvKeys.outbox || key.startsWith("onflow.pendingAttempts.") ||
+    key.startsWith("onflow.pendingSessionEnd.") || key.startsWith("onflow.recovery.");
+}
+
+/** Copy each legacy queue only after the database is available. A failed
+ * SQLite write leaves the MMKV copy intact. SQLite wins after a restart. */
+export const kv = {
+  get(key: string): string | null {
+    if (!isMutation(key)) return preferences.get(key);
+    const stored = durable.getItemSync(key);
+    if (stored != null) return stored;
+    const legacy = preferences.get(key);
+    if (legacy == null) return null;
+    durable.setItemSync(key, legacy);
+    preferences.delete(key);
+    return legacy;
+  },
+  set(key: string, value: string): void {
+    if (!isMutation(key)) return preferences.set(key, value);
+    durable.setItemSync(key, value);
+    preferences.delete(key);
+  },
+  delete(key: string): void {
+    preferences.delete(key);
+    if (isMutation(key)) durable.removeItemSync(key);
+  },
+};

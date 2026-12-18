@@ -116,7 +116,7 @@ Facts that are easy to get wrong and are already settled:
 
 | `job_id` | Equals `clip_id` — poll `/clips/jobs/{clip_id}` to reconcile | `services/clip_v1_pipeline.py` |
 
-| Quota | Charged at `complete-upload`; released **only** on enqueue failure | `services/clip_v1_pipeline.py` |
+| Quota | Reserved at `complete-upload`. Release paths include enqueue failure, worker failure and insufficient reviews | `services/clip_v1_pipeline.py`, `services/clip_worker.py`, `services/clip_quota.py` |
 
 | Job status | `pending` · `processing` · `completed` · `failed` | `routers/clips.py` |
 
@@ -126,19 +126,19 @@ Facts that are easy to get wrong and are already settled:
 
 | Analysis landed | `yes` \| `no` \| `unclear` — a different field | `schemas/clips.py` |
 
-| Attempt sync | **Upsert.** Replaying an ID overwrites session, trick, outcome, timestamp | `routers/session_attempts.py` |
+| Attempt sync | **Immutable replay.** Identical payloads are accepted. Changed and deleted attempts are rejected | `routers/session_attempts.py` |
 
 | Clip limits | ≤ 30s, ≤ 100MB, `video/mp4` or `video/quicktime` | `schemas/clips.py` |
 
-| Entitlement | The exact string `"onflow-lite Pro"` | `src/billing/constants.ts` |
+| Entitlement | The exact string `"onflow-lite Pro"` | `src/store/billingRules.ts` |
 
-| Rate limits | **Three different 429 shapes.** SlowAPI prose, `*_analysis_cap_reached`, and a concurrency message | `core/rate_limit.py`, `services/usage_limits.py`, `services/clip_v1_pipeline.py` |
+| Rate limits | 429 `quota_exhausted` is a product limit. Other throttles include SlowAPI, `*_analysis_cap_reached`, and concurrency limits | `core/rate_limit.py`, `services/usage_limits.py`, `services/clip_quota.py`, `services/clip_v1_pipeline.py` |
 
 | Analysis ETA | Static `now + 45s`. **Never displayed** | `services/clip_v1_pipeline.py` |
 
 **Never branch on an English error string.** Branch on status code and `Retry-After`.
 
-**Comments and docstrings explain intent; they do not prove behavior.** A docstring saying "idempotent batch upsert" sits directly above code that overwrites four fields. Verify against schemas, route bodies, and tests before declaring a contract fact.
+**Comments and docstrings explain intent; they do not prove behavior.** Verify against schemas, route bodies, and tests before declaring a contract fact.
 
 If a required field does not exist, the agent labels it `BACKEND CHANGE REQUIRED`, names the affected screen, proposes the smallest migration that would satisfy it, does **not** fabricate a client-side substitute, and continues with unrelated work — **unless the current task explicitly authorizes the corresponding approved migration**, in which case it implements the migration per §20.
 
@@ -238,7 +238,7 @@ If a required field does not exist, the agent labels it `BACKEND CHANGE REQUIRED
 
 - **Where the server lacks permanent idempotency, the agent documents the limitation, minimizes duplicate risk, and does not claim exactly-once behavior.** `initiate-upload` is currently in this category.
 
-- Treat a `409` from `complete-upload` as a reconciliation signal, not an upload failure. Poll the job and recover.
+- Poll the existing job on a completion replay (409). The structured session conflicts `capture_after_session_end` and `session_end_upload_window_expired` can occur before job creation. Keep the footage and surface the session error without automatic retry.
 
 - Idempotency behavior is covered by tests, not assumed.
 

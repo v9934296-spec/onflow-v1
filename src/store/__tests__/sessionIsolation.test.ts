@@ -7,6 +7,7 @@ vi.mock("../authStore", () => ({
   useAuthStore: { getState: () => ({ userId: auth.userId }) },
 }));
 
+import { readRecentTrickIds, readTrickUsage, rememberConfirmedTrick } from "../tricks";
 import { useSessionStore } from "../sessionStore";
 
 const alphaSession = {
@@ -61,4 +62,26 @@ describe("account-scoped skate session", () => {
     useSessionStore.getState().hydrateFromKv();
     expect(useSessionStore.getState().pendingEnd).toBeNull();
   });
+});
+
+it("keeps recent and frequently called tricks private across accounts", () => {
+  rememberConfirmedTrick("kickflip");
+  auth.userId = "beta";
+  expect(readRecentTrickIds()).toEqual([]);
+  expect(readTrickUsage()).toEqual({});
+  auth.userId = "alpha";
+  expect(readRecentTrickIds()).toEqual(["kickflip"]);
+  expect(readTrickUsage()).toEqual({ kickflip: 1 });
+});
+
+it("coalesces session taps and ignores a creation response after account switch", async () => {
+  const api = await import("../../api/endpoints");
+  const { startFreeSkateSession } = await import("../sessionActions");
+  const create = vi.spyOn(api, "createSession").mockResolvedValue({ ok: true, data: alphaSession });
+  const starts = [startFreeSkateSession(), startFreeSkateSession()];
+  auth.userId = "beta";
+  expect((await Promise.all(starts)).every((r) => !r.ok)).toBe(true);
+  expect(create).toHaveBeenCalledOnce();
+  expect(useSessionStore.getState().session).toBeNull();
+  create.mockRestore();
 });

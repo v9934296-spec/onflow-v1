@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import * as FileSystem from "expo-file-system";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -10,8 +10,9 @@ import {
   formatFileSize,
   isLocalMediaUri,
   mayDeleteWorkingFile,
-  parseReviewParams,
 } from "@/domain/media";
+import { useAuthStore } from "@/store/authStore";
+import { releaseReview, reviewDraft } from "@/store/reviewDraft";
 import { enqueueClip } from "@/store/enqueueClip";
 import { mimeFromUri } from "@/domain/tricks";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
@@ -36,13 +37,8 @@ import { space } from "@/ui/tokens";
 export default function ReviewScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const raw = useLocalSearchParams<{
-    uri?: string;
-    duration?: string;
-    size?: string;
-    kind?: string;
-    capturedAt?: string;
-  }>();
+  const { take: takeId } = useLocalSearchParams<{ take?: string }>();
+  const owner = useAuthStore((s) => s.userId);
   const trick = useSessionStore((s) => s.trick);
   const session = useSessionStore((s) => s.session);
   const confirmed = useSessionAttemptsStore((s) => s.confirmed);
@@ -54,7 +50,7 @@ export default function ReviewScreen() {
   const [fileExists, setFileExists] = useState<boolean | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
-  const clip = useMemo(() => parseReviewParams(raw), [raw]);
+  const clip = reviewDraft(takeId, owner);
 
   const attemptNumber =
     trick && session
@@ -101,6 +97,8 @@ export default function ReviewScreen() {
 
   /** Retake and confirmed cancel discard a file OnFlow recorded. A library original is never touched. */
   async function discardWorkingFile() {
+    if (reviewDraft(takeId, useAuthStore.getState().userId) !== take) return;
+    releaseReview(takeId, owner);
     if (!mayDeleteWorkingFile(take.mediaKind)) return;
     try {
       await FileSystem.deleteAsync(take.uri, { idempotent: true });
@@ -116,6 +114,7 @@ export default function ReviewScreen() {
       setConfirmDiscard(true);
       return;
     }
+    releaseReview(takeId, owner);
     router.replace("/flow");
   }
 
@@ -164,9 +163,9 @@ export default function ReviewScreen() {
           size="hero"
           haptic
           loading={busy}
-          disabled={fileExists === false}
+          disabled={fileExists !== true}
           onPress={() => {
-            if (enqueueInFlight.current) return;
+            if (enqueueInFlight.current || reviewDraft(takeId, useAuthStore.getState().userId) !== clip) return;
             enqueueInFlight.current = true;
             setBusy(true);
             void (async () => {
@@ -180,6 +179,7 @@ export default function ReviewScreen() {
                   capturedAt: clip.capturedAt,
                 });
                 if (localId) {
+                  releaseReview(takeId, owner);
                   router.replace(`/analyzing?localId=${localId}`);
                   return;
                 }

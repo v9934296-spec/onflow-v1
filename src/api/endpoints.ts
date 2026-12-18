@@ -1,8 +1,13 @@
 import { apiRequest } from "./client";
 import {
   accountMeSchema,
+  deletionReceiptSchema,
+  accountExportSchema,
   appleAuthSchema,
-  attemptSchema,
+  attemptListSchema,
+  attemptSyncSchema,
+  uploadTicketSchema,
+  uploadReceiptSchema,
   clipJobSchema,
   clipHistoryListSchema,
   sessionSchema,
@@ -119,13 +124,7 @@ export async function initiateUpload(input: {
   clientHintTrickId?: string;
   stance?: string;
 }) {
-  return apiRequest<{
-    clip_id: string;
-    upload_url: string;
-    upload_method: string;
-    upload_expires_at: string;
-    storage_key: string;
-  }>("/api/v1/clips/initiate-upload", {
+  const res = await apiRequest<unknown>("/api/v1/clips/initiate-upload", {
     method: "POST",
     json: {
       session_id: input.sessionId,
@@ -139,30 +138,37 @@ export async function initiateUpload(input: {
       stance: input.stance,
     },
   });
+  if (!res.ok) return res;
+  const parsed = uploadTicketSchema.safeParse(res.data);
+  if (!parsed.success) return fail({ kind: "contract" });
+  return ok(parsed.data);
 }
 
 /** Renew a pending clip's signed PUT without making another clip or charging quota. */
 export async function refreshUpload(clipId: string) {
-  return apiRequest<{
-    clip_id: string;
-    upload_url: string;
-    upload_method: string;
-    upload_expires_at: string;
-    storage_key: string;
-  }>(`/api/v1/clips/${encodeURIComponent(clipId)}/refresh-upload`, {
+  const res = await apiRequest<unknown>(`/api/v1/clips/${encodeURIComponent(clipId)}/refresh-upload`, {
     method: "POST",
   });
+  if (!res.ok) return res;
+  const parsed = uploadTicketSchema.safeParse(res.data);
+  if (!parsed.success || parsed.data.clip_id !== clipId) return fail({ kind: "contract" });
+  return ok(parsed.data);
 }
 
 export async function completeUpload(clipId: string) {
-  return apiRequest<unknown>(`/api/v1/clips/${clipId}/complete-upload`, { method: "POST" });
+  const res = await apiRequest<unknown>(`/api/v1/clips/${encodeURIComponent(clipId)}/complete-upload`, { method: "POST" });
+  if (!res.ok) return res;
+  const parsed = uploadReceiptSchema.safeParse(res.data);
+  if (!parsed.success || parsed.data.id !== clipId) return fail({ kind: "contract" });
+  return ok(parsed.data);
 }
 
 export async function fetchClipJob(jobId: string): Promise<ApiResult<AnalysisResult>> {
-  const res = await apiRequest<unknown>(`/api/v1/clips/jobs/${jobId}`);
+  const res = await apiRequest<unknown>(`/api/v1/clips/jobs/${encodeURIComponent(jobId)}`);
   if (!res.ok) return res;
   const parsed = clipJobSchema.safeParse(res.data);
   if (!parsed.success) return fail({ kind: "contract" });
+  if (parsed.data.job_id !== jobId) return fail({ kind: "contract" });
   if (parsed.data.status === "completed" && parsed.data.result == null) {
     return fail({ kind: "contract" });
   }
@@ -170,7 +176,7 @@ export async function fetchClipJob(jobId: string): Promise<ApiResult<AnalysisRes
 }
 
 export async function syncAttempts(attempts: Attempt[]): Promise<ApiResult<{ accepted: string[]; rejected: { id: string; reason: string }[] }>> {
-  return apiRequest("/api/v1/session-attempts/sync", {
+  const res = await apiRequest<unknown>("/api/v1/session-attempts/sync", {
     method: "POST",
     json: {
       attempts: attempts.map((a) => ({
@@ -183,26 +189,35 @@ export async function syncAttempts(attempts: Attempt[]): Promise<ApiResult<{ acc
       })),
     },
   });
+  if (!res.ok) return res;
+  const parsed = attemptSyncSchema.safeParse(res.data);
+  if (!parsed.success) return fail({ kind: "contract" });
+  const expected = new Set<string>(attempts.map((a) => a.id));
+  const returned = [...parsed.data.accepted, ...parsed.data.rejected.map((r) => r.id)];
+  if (returned.some((id) => !expected.delete(id)) || expected.size) return fail({ kind: "contract" });
+  return ok(parsed.data);
 }
 
 export async function fetchSessionAttempts(sessionId: string): Promise<ApiResult<Attempt[]>> {
-  const res = await apiRequest<{ attempts: unknown[] }>(`/api/v1/sessions/${sessionId}/attempts`);
+  const res = await apiRequest<unknown>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/attempts`);
   if (!res.ok) return res;
-  const attempts: Attempt[] = [];
-  for (const raw of res.data.attempts) {
-    const parsed = attemptSchema.safeParse(raw);
-    if (!parsed.success) return fail({ kind: "contract" });
-    attempts.push(mapAttempt(parsed.data));
+  const parsed = attemptListSchema.safeParse(res.data);
+  if (!parsed.success || parsed.data.attempts.some((a) => a.session_id !== sessionId)) {
+    return fail({ kind: "contract" });
   }
-  return ok(attempts);
+  return ok(parsed.data.attempts.map(mapAttempt));
 }
 
 export async function deleteAccount() {
-  return apiRequest<unknown>("/api/v1/account", { method: "DELETE" });
+  const res = await apiRequest<unknown>("/api/v1/account", { method: "DELETE", expectedStatus: 202 });
+  if (!res.ok) return res;
+  return validated(deletionReceiptSchema.safeParse(res.data));
 }
 
 export async function exportAccount() {
-  return apiRequest<unknown>("/api/v1/account/export");
+  const res = await apiRequest<unknown>("/api/v1/account/export");
+  if (!res.ok) return res;
+  return validated(accountExportSchema.safeParse(res.data));
 }
 
 export async function syncBilling(hasPro: boolean) {

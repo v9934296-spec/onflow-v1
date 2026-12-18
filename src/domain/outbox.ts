@@ -25,6 +25,7 @@ export const CATALOG_ERROR_KINDS = [
   "session_missing",
   "session_already_ended",
   "capture_after_session_end",
+  "session_end_upload_window_expired",
   "attempt_conflict",
   "store_unavailable",
   "entitlement_syncing",
@@ -135,7 +136,7 @@ export function isTerminal(row: OutboxRow): boolean {
 }
 
 export function classifyHttpFailure(status: number): OutboxState {
-  if (status === 401 || status === 403 || status === 413 || status === 422) {
+  if (status >= 400 && status < 500 && status !== 404 && status !== 408 && status !== 429) {
     return "failed_permanent";
   }
   return "failed_retryable";

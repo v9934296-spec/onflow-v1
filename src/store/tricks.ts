@@ -2,7 +2,8 @@ import { fetchTricks } from "../api/endpoints";
 import type { CatalogTrick } from "../domain/models";
 import type { ApiResult } from "../api/types";
 import { ok } from "../api/types";
-import { kv, kvKeys } from "./kv";
+import { useAuthStore } from "./authStore";
+import { kv, kvKeys, kvUserKeys } from "./kv";
 import { bumpUsage, type TrickUsage } from "../domain/tricks";
 import { rememberRecentId } from "../domain/tricks";
 
@@ -29,7 +30,9 @@ export async function loadTrickCatalog(): Promise<ApiResult<CatalogTrick[]>> {
 }
 
 export function readRecentTrickIds(): string[] {
-  const raw = kv.get(kvKeys.recentTrickIds);
+  const owner = useAuthStore.getState().userId;
+  if (!owner) return [];
+  const raw = kv.get(kvUserKeys.recentTrickIds(owner));
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -40,7 +43,9 @@ export function readRecentTrickIds(): string[] {
 }
 
 export function readTrickUsage(): TrickUsage {
-  const raw = kv.get(kvKeys.trickUsage);
+  const owner = useAuthStore.getState().userId;
+  if (!owner) return {};
+  const raw = kv.get(kvUserKeys.trickUsage(owner));
   if (!raw) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -57,6 +62,8 @@ export function readTrickUsage(): TrickUsage {
 
 /** Confirming a trick records both that it was just called and how often it has been. */
 export function rememberConfirmedTrick(trickId: string): void {
-  kv.set(kvKeys.recentTrickIds, JSON.stringify(rememberRecentId(readRecentTrickIds(), trickId)));
-  kv.set(kvKeys.trickUsage, JSON.stringify(bumpUsage(readTrickUsage(), trickId)));
+  const owner = useAuthStore.getState().userId;
+  if (!owner) return;
+  kv.set(kvUserKeys.recentTrickIds(owner), JSON.stringify(rememberRecentId(readRecentTrickIds(), trickId)));
+  kv.set(kvUserKeys.trickUsage(owner), JSON.stringify(bumpUsage(readTrickUsage(), trickId)));
 }

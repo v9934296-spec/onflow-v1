@@ -46,14 +46,17 @@ function readQueue(userId: string): AttemptQueueRow[] {
   try {
     const parsed = JSON.parse(raw) as PersistedQueue;
     if (parsed.schemaVersion === 2 && Array.isArray(parsed.rows)) {
-      return parsed.rows.filter((row) => row?.attempt && row.idempotencyKey);
+      const valid = parsed.rows.filter((row) => row?.schemaVersion === 2 && row.attempt && row.idempotencyKey);
+      if (valid.length !== parsed.rows.length) kv.set(`onflow.recovery.attempts.${userId}`, raw);
+      return valid;
     }
     if (parsed.schemaVersion === 1 && Array.isArray(parsed.attempts)) {
       return parsed.attempts.map(queueRowFromAttempt);
     }
+    kv.set(`onflow.recovery.attempts.${userId}`, raw);
     return [];
   } catch {
-    kv.delete(kvUserKeys.pendingAttempts(userId));
+    kv.set(`onflow.recovery.attempts.${userId}`, raw);
     return [];
   }
 }
@@ -76,11 +79,24 @@ function applyQueue(
   set({ queue: rows, pending: liveAttempts(rows) });
 }
 
-let flushing = false;
+let flushing: symbol | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function resetSessionAttempts(): void {
+  flushing = null;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  useSessionAttemptsStore.setState({
+    userId: null, sessionId: null, confirmed: [], pending: [], queue: [], loading: false,
+  });
+}
 
 function scheduleRetry(userId: string, rows: readonly AttemptQueueRow[]): void {
   if (retryTimer) clearTimeout(retryTimer);
+  if (dueRows(rows).length) {
+    retryTimer = setTimeout(() => void useSessionAttemptsStore.getState().flush(userId), 0);
+    return;
+  }
   const at = earliestRetryAt(rows);
   if (!at) return;
   const wait = Math.max(0, Date.parse(at) - Date.now());
@@ -106,7 +122,7 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
       sessionId,
       queue,
       pending: liveAttempts(queue),
-      confirmed: switchedSession ? [] : get().confirmed,
+      confirmed: switchedUser || switchedSession ? [] : get().confirmed,
       loading: sessionId != null,
     });
     if (sessionId) {
@@ -121,29 +137,31 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
   record: async (userId, attempt) => {
     if (get().userId !== userId) {
       const queue = readQueue(userId);
-      set({ userId, queue, pending: liveAttempts(queue) });
+      set({ userId, sessionId: null, confirmed: [], queue, pending: liveAttempts(queue) });
     }
     const row = queueRowFromAttempt(attempt);
-    const queue = [...get().queue.filter((item) => item.idempotencyKey !== row.idempotencyKey), row];
+    if (get().queue.some((item) => item.idempotencyKey === row.idempotencyKey)) return false;
+    const queue = [...get().queue, row];
     applyQueue(set, userId, queue);
     await get().flush(userId);
-    return !get().pending.some((item) => item.id === attempt.id);
+    return get().userId === userId && !get().queue.some((item) => item.attempt.id === attempt.id);
   },
 
   flush: async (userId, opts) => {
     if (flushing) return;
     if (get().userId !== userId) return;
-    const due = opts?.force
+    const due = (opts?.force
       ? get().queue.filter((row) => row.state !== "dead")
-      : dueRows(get().queue);
+      : dueRows(get().queue)).slice(0, 100);
     if (due.length === 0) {
       scheduleRetry(userId, get().queue);
       return;
     }
-    flushing = true;
+    const ticket = Symbol();
+    flushing = ticket;
     try {
       const res = await syncAttempts(due.map((row) => row.attempt));
-      if (get().userId !== userId) return;
+      if (get().userId !== userId || flushing !== ticket) return;
       if (!res.ok) {
         const next = get().queue.map((row) =>
           due.some((item) => item.idempotencyKey === row.idempotencyKey)
@@ -151,7 +169,7 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
             : row,
         );
         applyQueue(set, userId, next);
-        scheduleRetry(userId, next);
+        scheduleRetry(userId, get().queue);
         return;
       }
       const accepted = new Set(res.data.accepted);
@@ -175,15 +193,17 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
       if (moved.length > 0) set({ confirmed: mergeAttempts(get().confirmed, moved) });
       if ([...rejected.values()].some((reason) => reason !== "duplicate_in_batch") && sessionId) {
         const refreshed = await fetchSessionAttempts(sessionId);
+        if (get().userId !== userId || flushing !== ticket) return;
         if (refreshed.ok && get().sessionId === sessionId) set({ confirmed: refreshed.data });
       }
-      scheduleRetry(userId, next);
+      scheduleRetry(userId, get().queue);
     } finally {
-      flushing = false;
+      if (flushing === ticket) flushing = null;
     }
   },
 
   retryDead: async (userId, idempotencyKey) => {
+    if (userId !== get().userId) return;
     const next = get().queue.map((row) => {
       if (row.state !== "dead") return row;
       if (idempotencyKey && row.idempotencyKey !== idempotencyKey) return row;
@@ -194,6 +214,7 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
   },
 
   dismissDead: (userId, idempotencyKey) => {
+    if (userId !== get().userId) return;
     applyQueue(
       set,
       userId,

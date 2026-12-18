@@ -74,8 +74,6 @@ def purge_retention_dir_for_user(user_id: str) -> int:
     except ValueError:
         logger.warning(
             "hard_delete_retention_path_escape",
-            user_id=uid,
-            target=str(target),
         )
         return 0
 
@@ -91,15 +89,11 @@ def purge_retention_dir_for_user(user_id: str) -> int:
         shutil.rmtree(target)
         logger.info(
             "hard_delete_retention_purged",
-            user_id=uid,
             file_count=file_count,
-            path=str(target),
         )
     except OSError:
         logger.exception(
             "hard_delete_retention_purge_failed",
-            user_id=uid,
-            path=str(target),
         )
         return 0
     return file_count
@@ -132,11 +126,9 @@ async def enqueue_hard_delete(
             user_id,
             keys,
             _job_id=f"hard_delete:{user_id}",
-            _max_tries=3,
         )
         logger.info(
             "hard_delete_enqueued",
-            user_id=user_id,
             requested_at=requested_at.isoformat(),
             extra_key_count=len(keys),
         )
@@ -144,7 +136,6 @@ async def enqueue_hard_delete(
 
     logger.warning(
         "hard_delete_no_redis_running_sync",
-        user_id=user_id,
         requested_at=requested_at.isoformat(),
         extra_key_count=len(keys),
     )
@@ -155,9 +146,11 @@ async def hard_delete_user_clips(
     ctx: dict[str, Any],
     user_id: str,
     extra_storage_keys: list[str] | None = None,
+    *,
+    _max_tries: int | None = None,  # Legacy pending jobs serialized this as a kwarg.
 ) -> dict[str, Any]:
     """ARQ worker entrypoint. Purges object storage first, then clip job rows."""
-    del ctx
+    del _max_tries
 
     async def _run() -> dict[str, Any]:
         from app.core.database import get_engine
@@ -174,7 +167,18 @@ async def hard_delete_user_clips(
             extra_storage_keys=extra_storage_keys,
         )
 
-    return await asyncio.wait_for(_run(), timeout=HARD_DELETE_TIMEOUT_SECONDS)
+    try:
+        report = await asyncio.wait_for(_run(), timeout=HARD_DELETE_TIMEOUT_SECONDS)
+        if report["failure_count"]:
+            raise RuntimeError("Account media cleanup incomplete")
+    except Exception as error:
+        # In-process callers see the failure. ARQ retries only explicitly deferred jobs.
+        if 0 < ctx.get("job_try", 0) < 3:
+            from arq import Retry
+
+            raise Retry(defer=30) from error
+        raise
+    return {k: v for k, v in report.items() if k not in {"user_id", "failed_keys"}}
 
 
 async def _hard_delete_user_clips_impl(
@@ -194,9 +198,6 @@ async def _hard_delete_user_clips_impl(
             job_ids_without_storage.append(job_id)
             logger.warning(
                 "hard_delete_clip_missing_storage_key",
-                user_id=user_id,
-                job_id=job_id,
-                input_reference=input_reference,
             )
             continue
         by_key.setdefault(key, []).append(job_id)
@@ -215,7 +216,6 @@ async def _hard_delete_user_clips_impl(
 
     logger.info(
         "hard_delete_started",
-        user_id=user_id,
         clip_count=clip_count,
         object_count=len(by_key),
         extra_key_count=len(extra_storage_keys or []),
@@ -225,15 +225,10 @@ async def _hard_delete_user_clips_impl(
         try:
             await storage.delete(key)
             objects_deleted += 1
-        except Exception as exc:
+        except Exception:
             failed_keys.append(key)
             logger.warning(
                 "hard_delete_storage_delete_failed",
-                user_id=user_id,
-                key=key,
-                job_ids=job_ids,
-                error=str(exc),
-                exc_info=True,
             )
             continue
         success_job_ids.extend(job_ids)
@@ -244,8 +239,6 @@ async def _hard_delete_user_clips_impl(
         except Exception:
             logger.exception(
                 "hard_delete_db_delete_failed",
-                user_id=user_id,
-                job_ids=success_job_ids,
             )
             raise
 
@@ -263,5 +256,5 @@ async def _hard_delete_user_clips_impl(
         "failed_keys": failed_keys,
         "retention_files_purged": retention_files,
     }
-    logger.info("hard_delete_complete", **report)
+    logger.info("hard_delete_complete", objects_deleted=objects_deleted, failure_count=failure_count)
     return report
