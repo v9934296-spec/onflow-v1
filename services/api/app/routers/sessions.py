@@ -220,8 +220,19 @@ def create_session(
     started = body.started_at or now
     if started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)
+    session_id = _new_session_id()
+    if body.id:
+        try:
+            session_id = str(uuid.UUID(body.id))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid session id.") from exc
+        existing = db.get(SkateSessionModel, session_id)
+        if existing is not None:
+            if existing.deleted_at is not None or existing.user_id != user_id:
+                raise HTTPException(status_code=409, detail="session_id_conflict")
+            return _session_to_response(existing, db)
     row = SkateSessionModel(
-        id=_new_session_id(),
+        id=session_id,
         user_id=user_id,
         spot_label=body.spot_label,
         focus_trick=body.focus_trick,

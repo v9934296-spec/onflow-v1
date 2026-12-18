@@ -48,8 +48,12 @@ class Settings(BaseSettings):
     s3_secret_key: str = ""
     # When > 0, completed jobs attach an S3 presigned GET ``video_playback_url`` (HTTPS) and skip
     # deleting the blob from object storage so the link stays valid until expiry / lifecycle rules.
-    # 0 disables (default): no replay URL derived from uploads; blobs are deleted as today.
+    # 0 disables URL generation unless ``clip_retain_until_account_deletion`` is on, in which
+    # case a 1-hour operational URL is minted and the blob is kept until the account is deleted.
     clip_playback_presigned_ttl_seconds: int = 0
+    # Privacy policy: clips stay until the skater deletes the account. Default on so the
+    # worker does not contradict that policy. Set false only for a measured storage rollback.
+    clip_retain_until_account_deletion: bool = True
     # Redis for ARQ job queue + slowapi rate-limit storage. Required in production/staging.
     redis_url: str = ""
     # SQLite file for users, sessions, and beta feedback (always local).
@@ -90,6 +94,7 @@ class Settings(BaseSettings):
     # Signed-in routes: per authenticated user id.
     feedback_rate_limit_per_minute: int = 10
     beta_event_rate_limit_per_minute: int = 60
+    client_crash_rate_limit_per_minute: int = 20
     export_rate_limit_per_hour: int = 2
     delete_account_rate_limit_per_day: int = 1
     # Clip uploads: abuse ceiling (rolling windows in usage_limits + slowapi). Independent of

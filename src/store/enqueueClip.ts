@@ -7,6 +7,7 @@ import { useAuthStore } from "./authStore";
 import { useSessionStore } from "./sessionStore";
 import { compressionContract } from "../domain/compression";
 import { persistOwnedClip } from "./ownedMedia";
+import { prepareOwnedClip } from "./prepareClip";
 
 export async function enqueueClip(input: {
   uri: string;
@@ -24,6 +25,7 @@ export async function enqueueClip(input: {
   const localId = newLocalId();
   const localUri = await persistOwnedClip(input.uri, localId, input.mimeType, input.sizeBytes);
   if (!localUri) return null;
+  const prepared = await prepareOwnedClip(localUri, input.sizeBytes);
   const row: OutboxRow = {
     schemaVersion: 1,
     localId,
@@ -35,7 +37,7 @@ export async function enqueueClip(input: {
     localUri,
     mimeType: input.mimeType,
     durationSeconds: input.durationSeconds,
-    sizeBytes: input.sizeBytes,
+    sizeBytes: prepared.sizeBytes,
     capturedAt: input.capturedAt,
     bytesUploaded: null,
     attemptCount: 0,

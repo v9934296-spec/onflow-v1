@@ -35,6 +35,7 @@ import { ErrorPanel, Skeleton } from "@/ui/components/States";
 import { TrickSlate } from "@/ui/components/TrickSlate";
 import { useLeaveGuard } from "@/ui/hooks/useLeaveGuard";
 import { useOffline } from "@/ui/hooks/useOffline";
+import { markResultViewed } from "@/store/unreadResults";
 import { outcomeCopy, outcomePrompt } from "@/ui/copy";
 import { color, space, textStyle } from "@/ui/tokens";
 
@@ -114,6 +115,7 @@ export default function ResultScreen() {
       setAnalysis(hit);
       setPhase("ready");
       setErrorKind(null);
+      if (currentUserId && clipId) markResultViewed(currentUserId, clipId);
       return;
     }
 
@@ -144,6 +146,7 @@ export default function ResultScreen() {
       if (view.analysis) {
         setAnalysis(view.analysis);
         queryClient.setQueryData(["result", currentUserId, clipId], view.analysis);
+        if (currentUserId && clipId) markResultViewed(currentUserId, clipId);
       }
       if (view.keepPolling) {
         timer = setTimeout(() => void tick(), jobPollDelayMs(Date.now() - started));

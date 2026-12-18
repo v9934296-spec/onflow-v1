@@ -142,6 +142,47 @@ export const clipHistoryListSchema = z.object({
     duration_seconds: z.number().nullable().optional(),
     created_at: z.string().min(1),
   })),
+  next_cursor: z.string().nullable().optional(),
+});
+
+export const sessionListSchema = z.object({
+  items: z.array(z.object({
+    id: z.string().min(1),
+    spot_label: z.string().nullable().optional(),
+    focus_trick: z.string().nullable().optional(),
+    started_at: z.string().min(1),
+    ended_at: z.string().nullable().optional(),
+    clip_count: z.number().int().nonnegative(),
+    attempt_count: z.number().int().nonnegative(),
+    tricks_attempted: z.array(z.string()).optional(),
+  })),
+  next_cursor: z.string().nullable().optional(),
+});
+
+export const sessionRecapSchema = z.object({
+  session_id: z.string().min(1),
+  started_at: z.string().min(1),
+  ended_at: z.string().nullable().optional(),
+  duration_seconds: z.number().nullable().optional(),
+  spot: z.string().nullable().optional(),
+  focus_trick: z.string().nullable().optional(),
+  clips_count: z.number().int().nonnegative(),
+  attempts_count: z.number().int().nonnegative(),
+  landed_count: z.number().nullable().optional(),
+  landed_rate: z.number().nullable().optional(),
+  clips: z.array(z.object({
+    clip_id: z.string().min(1),
+    trick: z.string().nullable().optional(),
+    stance: z.string().nullable().optional(),
+    landed: z.boolean().nullable().optional(),
+    created_at: z.string().min(1),
+  })),
+});
+
+export const recordStatsSchema = z.object({
+  sessions: z.number().int().nonnegative(),
+  attempts: z.number().int().nonnegative(),
+  landed: z.number().int().nonnegative(),
 });
 
 export const deletionReceiptSchema = z.object({ status: z.literal("queued") });

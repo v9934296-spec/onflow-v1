@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 
 class SessionCreate(BaseModel):
+    id: str | None = Field(default=None, max_length=36)
     spot_label: str | None = None
     focus_trick: str | None = None
     notes: str | None = None

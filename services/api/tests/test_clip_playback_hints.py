@@ -61,6 +61,7 @@ def test_merge_sets_video_from_metadata_no_skip_delete() -> None:
         storage_key="abc.mp4",
         settings=Settings.model_construct(
             clip_playback_presigned_ttl_seconds=0,
+            clip_retain_until_account_deletion=False,
         ),
     )
     assert skip is False
@@ -112,7 +113,10 @@ def test_merge_does_not_overwrite_existing_playback_fields() -> None:
             "thumbnail_url": "https://other.example/ignored.jpg",
         },
         storage_key="k",
-        settings=Settings.model_construct(clip_playback_presigned_ttl_seconds=0),
+        settings=Settings.model_construct(
+            clip_playback_presigned_ttl_seconds=0,
+            clip_retain_until_account_deletion=False,
+        ),
     )
     assert result["video_playback_url"] == "https://existing.example/a.mp4"
     assert result["thumbnail_url"] == "https://existing.example/b.jpg"

@@ -9,13 +9,14 @@ import { syncBillingState } from "../api/billing";
 import {
   hasProEntitlement,
   isPaywallPackageIdentifier,
+  paywallPlanLabel,
   PRO_ENTITLEMENT_ID,
   type PaywallPackageId,
 } from "./billingRules";
 
 export interface PaywallPlan {
   readonly identifier: PaywallPackageId;
-  readonly label: "Monthly" | "Annual";
+  readonly label: "Monthly" | "Annual" | "Lifetime";
   readonly price: string;
 }
 
@@ -168,15 +169,19 @@ export const useBillingStore = create<BillingSlice>((set, get) => ({
       const plans: PaywallPlan[] = [];
       for (const item of current.availablePackages) {
         if (!isPaywallPackageIdentifier(item.identifier)) continue;
+        if (!item.product.priceString) continue;
         packageCache.set(item.identifier, item);
         plans.push({
           identifier: item.identifier,
-          label: item.identifier === "$rc_monthly" ? "Monthly" : "Annual",
+          label: paywallPlanLabel(item.identifier),
           price: item.product.priceString,
         });
       }
-      plans.sort((a, b) => (a.identifier === "$rc_monthly" ? -1 : b.identifier === "$rc_monthly" ? 1 : 0));
-      set({ status: plans.length === 2 ? "ready" : "unavailable", plans });
+      const order = { "$rc_monthly": 0, "$rc_annual": 1, "$rc_lifetime": 2 } as const;
+      plans.sort((a, b) => order[a.identifier] - order[b.identifier]);
+      const hasSubscriptions = plans.some((plan) => plan.identifier === "$rc_monthly")
+        && plans.some((plan) => plan.identifier === "$rc_annual");
+      set({ status: hasSubscriptions ? "ready" : "unavailable", plans });
     } catch {
       if (ticket !== generation) return;
       set({ status: "error", plans: [], message: "The App Store is unavailable right now." });
