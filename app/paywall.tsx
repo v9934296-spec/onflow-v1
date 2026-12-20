@@ -10,7 +10,7 @@ import { LegalLinks } from "@/ui/components/LegalLinks";
 import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useOffline } from "@/ui/hooks/useOffline";
 import { useAuthStore } from "@/store/authStore";
-import { useBillingStore } from "@/store/billingStore";
+import { useBillingStore, watchPendingPlan } from "@/store/billingStore";
 
 export default function PaywallScreen() {
   const router = useRouter();
@@ -41,6 +41,11 @@ export default function PaywallScreen() {
   }, [userId, owner, offline, identify, refresh, loadPlans]);
 
   useEffect(() => { void check(); }, [check]);
+
+  useEffect(() => {
+    if (!userId || userId !== owner || !syncing || offline || checking || purchasing || restoring) return;
+    return watchPendingPlan(userId);
+  }, [userId, owner, syncing, offline, checking, purchasing, restoring]);
 
   async function manage() {
     try {

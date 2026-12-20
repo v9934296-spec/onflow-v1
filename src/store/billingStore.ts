@@ -42,6 +42,7 @@ type BillingSlice = {
 };
 
 let configured = false;
+let receiptSequence = 0;
 const packageCache = new Map<PaywallPackageId, PurchasesPackage>();
 
 function activeEntitlementIds(info: CustomerInfo): string[] {
@@ -137,13 +138,14 @@ export const useBillingStore = create<BillingSlice>((set, get) => ({
 
   refresh: async () => {
     const ticket = generation;
-    const { owner } = get();
-    if (!owner || !configured) return;
+    const { owner, purchasing, restoring } = get();
+    if (!owner || !configured || purchasing || restoring) return;
+    const sequence = ++receiptSequence;
     try {
       const info = await Purchases.getCustomerInfo();
-      if (ticket === generation) await reconcileReceipt(info, owner, ticket);
+      if (ticket === generation && sequence === receiptSequence) await reconcileReceipt(info, owner, ticket);
     } catch {
-      if (ticket === generation) set({ status: "error", identified: false, message: "Couldn’t check your plan. Try again." });
+      if (ticket === generation && sequence === receiptSequence) set({ status: "error", identified: false, message: "Couldn’t check your plan. Try again." });
     }
   },
 
@@ -188,6 +190,7 @@ export const useBillingStore = create<BillingSlice>((set, get) => ({
     const item = packageCache.get(identifier);
     if (!owner || !identified || !item || purchasing || restoring || isPro) return false;
     const ticket = generation;
+    ++receiptSequence;
     set({ purchasing: identifier, message: null });
     try {
       if (await Purchases.getAppUserID() !== owner || generation !== ticket || get().isPro) return false;
@@ -208,6 +211,7 @@ export const useBillingStore = create<BillingSlice>((set, get) => ({
     const { owner, restoring, purchasing } = get();
     if (!owner || !configured || restoring || purchasing) return false;
     const ticket = generation;
+    ++receiptSequence;
     set({ restoring: true, message: null });
     try {
       if (await Purchases.getAppUserID() !== owner || generation !== ticket) return false;
@@ -232,8 +236,9 @@ async function reconcileReceipt(
   action?: "purchase" | "restore",
 ): Promise<boolean> {
   const store = useBillingStore;
+  const sequence = receiptSequence;
   const id = await Purchases.getAppUserID();
-  if (ticket !== generation) return false;
+  if (ticket !== generation || sequence !== receiptSequence) return false;
   if (id !== owner) {
     store.setState({ identified: false, status: "error" });
     return false;
@@ -242,7 +247,7 @@ async function reconcileReceipt(
   // Block repeat purchases immediately. The server alone enforces analysis quota.
   if (entitled) store.setState({ isPro: true, syncing: true, plans: [] });
   const synced = await syncBillingState({ hasPro: entitled, rcAppUserId: owner });
-  if (ticket !== generation) return false;
+  if (ticket !== generation || sequence !== receiptSequence) return false;
   const serverPro = synced.ok && synced.data.tier === "pro";
   const isPro = entitled || serverPro || (!synced.ok && store.getState().isPro);
   const syncing = isPro && (!entitled || !serverPro);
@@ -257,4 +262,28 @@ async function reconcileReceipt(
       : null,
   });
   return entitled && serverPro;
+}
+
+/** Re-read a pending receipt while the paywall is open. Never repeat a purchase. */
+export function watchPendingPlan(owner: string): () => void {
+  const ticket = generation;
+  const delays = [2_000, 5_000, 10_000, 20_000];
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function schedule() {
+    const wait = delays.shift();
+    const state = useBillingStore.getState();
+    if (stopped || wait == null || ticket !== generation || state.owner !== owner || !state.syncing) return;
+    timer = setTimeout(async () => {
+      const current = useBillingStore.getState();
+      if (stopped || ticket !== generation || current.owner !== owner || !current.syncing) return;
+      if (!current.purchasing && !current.restoring) await current.refresh();
+      schedule();
+    }, wait);
+  }
+  schedule();
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+  };
 }

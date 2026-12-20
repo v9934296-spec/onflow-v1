@@ -143,3 +143,51 @@ describe("billing store", () => {
     expect(store.getState()).toMatchObject({ isPro: true, syncing: true, plans: [], restoring: false, purchasing: null });
   });
 });
+
+describe("delayed webhook confirmation", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("stops after the server catches up without buying again", async () => {
+    vi.useFakeTimers();
+    const { useBillingStore: store, watchPendingPlan } = await import("../billingStore");
+    syncBillingState.mockResolvedValueOnce({ ok: true, data: { tier: "free" } })
+      .mockResolvedValue({ ok: true, data: { tier: "pro" } });
+    await store.getState().identify("user-1");
+    const stop = watchPendingPlan("user-1");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(store.getState()).toMatchObject({ isPro: true, syncing: false });
+    expect(syncBillingState).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("limits retries and cancels them on account change", async () => {
+    vi.useFakeTimers();
+    const { useBillingStore: store, watchPendingPlan } = await import("../billingStore");
+    syncBillingState.mockResolvedValue({ ok: true, data: { tier: "free" } });
+    await store.getState().identify("user-1");
+    const stop = watchPendingPlan("user-1");
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(syncBillingState).toHaveBeenCalledTimes(5);
+    expect(store.getState().syncing).toBe(true);
+    stop();
+    const stopAgain = watchPendingPlan("user-1");
+    await store.getState().disconnect();
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(syncBillingState).toHaveBeenCalledTimes(5);
+    stopAgain();
+  });
+
+  it("ignores an older response after a newer confirmed receipt", async () => {
+    const { useBillingStore: store } = await import("../billingStore");
+    syncBillingState.mockResolvedValue({ ok: true, data: { tier: "pro" } });
+    await store.getState().identify("user-1");
+    let finish!: (value: unknown) => void;
+    syncBillingState.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const late = store.getState().refresh();
+    await vi.waitFor(() => expect(syncBillingState).toHaveBeenCalledTimes(2));
+    await store.getState().refresh();
+    finish({ ok: true, data: { tier: "free" } });
+    await late;
+    expect(store.getState()).toMatchObject({ isPro: true, syncing: false });
+  });
+});
