@@ -8,6 +8,17 @@ function fail(message) {
 }
 
 const eas = JSON.parse(readFileSync("eas.json", "utf8"));
+const app = JSON.parse(readFileSync("app.json", "utf8")).expo;
+if (app.ios?.bundleIdentifier !== "com.onflow.lite") fail("iOS must use the existing OnFlow bundle ID.");
+if (!app.ios?.usesAppleSignIn || !app.plugins?.some((p) =>
+  (typeof p === "string" ? p : p[0]) === "expo-apple-authentication"
+)) fail("Enable Sign in with Apple and the Expo Apple authentication plugin.");
+if (app.extra?.eas?.projectId !== "3c8b5334-82f7-4286-ab87-2eb940a9037b") {
+  fail("Verify the EAS project against the existing OnFlow app.");
+}
+if (eas.cli?.appVersionSource !== "remote" || !eas.build?.production?.autoIncrement) {
+  fail("Use remote production build numbers with autoIncrement.");
+}
 const profiles = eas.build ?? {};
 const simulator = profiles.preview;
 const device = profiles["device-preview"];
@@ -27,9 +38,15 @@ for (const [name, profile] of [["preview", simulator], ["device-preview", device
   } catch {
     fail(`${name} is missing a valid EXPO_PUBLIC_API_URL.`);
   }
+  if (!profile?.env?.EXPO_PUBLIC_REVENUECAT_API_KEY?.startsWith("appl_")) {
+    fail(`${name} needs an iOS RevenueCat public SDK key.`);
+  }
+  if (Object.keys(profile?.env ?? {}).some((key) => /APPLE_PRIVATE_KEY|APPLE_REVOCATION_KEY|RC_WEBHOOK_SECRET/.test(key))) {
+    fail(`${name} includes a server-only credential. Remove it and rotate it privately.`);
+  }
   if (profile?.env?.EXPO_PUBLIC_DEV_SKIP_SIGN_IN) {
     fail(`${name} contains forbidden dev sign-in bypass.`);
   }
 }
 if (process.exitCode) process.exit(process.exitCode);
-console.log("PASS Release profiles: simulator, device-preview, TestFlight, API URL.");
+console.log("PASS Release profiles: simulator, device-preview, TestFlight, API URL, Apple bundle, sign-in, RevenueCat key type.");

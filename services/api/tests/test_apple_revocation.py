@@ -122,3 +122,26 @@ def test_deletion_revokes_only_after_commit_and_retries(client, auth_headers, li
     assert not rows()
     for value in ("private-refresh", BODY["authorization_code"], data["client_secret"]):
         assert value not in caplog.text + response.text
+
+
+def test_release_preflight_redacts_values_and_checks_both_plans(linked, monkeypatch, capsys):
+    from app.apple_preflight import main
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("ONFLOW_RC_WEBHOOK_SECRET", "synthetic-sentinel")
+    monkeypatch.setenv("ONFLOW_RC_PRO_PRODUCT_IDS", "com.onflow.lite.monthly")
+    monkeypatch.setenv("ONFLOW_APPLE_TEAM_ID", "TEAM123456")
+    monkeypatch.setenv("ONFLOW_APPLE_KEY_ID", "KEY1234567")
+    get_settings.cache_clear()
+    assert main() == 1
+    out = capsys.readouterr().out
+    assert "com.onflow.lite.yearly" in out
+    assert "synthetic-sentinel" not in out and "PRIVATE KEY" not in out
+    monkeypatch.setenv("ONFLOW_RC_PRO_PRODUCT_IDS", "com.onflow.lite.monthly,com.onflow.lite.yearly")
+    get_settings.cache_clear()
+    assert main() == 0
+    assert "synthetic-sentinel" not in capsys.readouterr().out
+    monkeypatch.setenv("ONFLOW_APPLE_REVOCATION_KEY", "synthetic-invalid-key")
+    get_settings.cache_clear()
+    assert main() == 1
+    assert "synthetic-invalid-key" not in capsys.readouterr().out

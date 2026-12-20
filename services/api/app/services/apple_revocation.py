@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 import jwt
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey, SECP256R1
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
@@ -47,9 +48,14 @@ def _credentials() -> tuple[dict[str, str], Fernet]:
             {"iss": team, "sub": bundle, "aud": APPLE, "iat": now, "exp": now + 300},
             signing_key, algorithm="ES256", headers={"kid": kid},
         )
-    except (ValueError, TypeError, jwt.PyJWTError):
+    except (ValueError, TypeError, UnsupportedAlgorithm, jwt.PyJWTError):
         raise AppleConfigurationError() from None
     return {"client_id": bundle, "client_secret": secret}, cipher
+
+
+def validate_revocation_config() -> None:
+    """Check signing and encryption locally without returning secrets."""
+    _credentials()
 
 
 async def prepare_revocation(code: str, expected_subject: str) -> str:
