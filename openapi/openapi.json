@@ -109,6 +109,33 @@
         ]
       }
     },
+    "/api/v1/account/activity": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Get Activity",
+        "description": "Count accepted manual outcomes only. Empty sessions still count.",
+        "operationId": "get_activity_api_v1_account_activity_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/account/profile-image": {
       "put": {
         "tags": [
@@ -2616,6 +2643,49 @@
           "why_it_matters"
         ],
         "title": "ActionableCuePayload"
+      },
+      "ActivityResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "tier": {
+            "type": "string",
+            "title": "Tier"
+          },
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "landed": {
+            "type": "integer",
+            "title": "Landed"
+          },
+          "clip_retention_consent": {
+            "type": "boolean",
+            "title": "Clip Retention Consent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "email",
+          "tier",
+          "sessions",
+          "attempts",
+          "landed",
+          "clip_retention_consent"
+        ],
+        "title": "ActivityResponse"
       },
       "AttemptCompareLatestPayload": {
         "properties": {

@@ -13,9 +13,12 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import and_, case
+from sqlmodel import Session, func, select
 from starlette.responses import JSONResponse, Response
 
 from app.core.auth import get_current_user
+from app.core.database import get_db
 from app.core.config import get_settings
 from app.core.feature_gates import tier_has_feature
 from app.core.rate_limit import (
@@ -25,7 +28,7 @@ from app.core.rate_limit import (
     signed_in_user_key,
 )
 from app.core.tiers import normalize_tier, tier_has_unlimited_analyses
-from app.models import get_analyses_remaining
+from app.models import SessionAttemptModel, SkateSessionModel, UserModel, get_analyses_remaining
 from app.routers.consent import consent_status_from_user
 from app.schemas.consent import ConsentStatus
 from app.schemas.skater_profile import SkaterProfileOut, SkaterProfilePatchRequest
@@ -87,6 +90,47 @@ def get_me(
         tier=u.tier,
         profile_image_url=u.profile_image_url,
         consent=consent_status_from_user(u),
+    )
+
+
+class ActivityResponse(BaseModel):
+    user_id: str
+    email: str
+    tier: str
+    sessions: int
+    attempts: int
+    landed: int
+    clip_retention_consent: bool
+
+
+@router.get("/activity", response_model=ActivityResponse)
+def get_activity(
+    response: Response,
+    user_id: str = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ActivityResponse:
+    """Count accepted manual outcomes only. Empty sessions still count."""
+    user = db.get(UserModel, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    sessions, attempts, landed = db.exec(
+        select(
+            func.count(func.distinct(SkateSessionModel.id)),
+            func.count(SessionAttemptModel.id),
+            func.count(case((SessionAttemptModel.outcome == "landed", 1))),
+        )
+        .select_from(SkateSessionModel)
+        .outerjoin(SessionAttemptModel, and_(
+            SessionAttemptModel.session_id == SkateSessionModel.id,
+            SessionAttemptModel.user_id == user_id,
+            SessionAttemptModel.deleted_at.is_(None),
+        ))
+        .where(SkateSessionModel.user_id == user_id, SkateSessionModel.deleted_at.is_(None))
+    ).one()
+    response.headers["Cache-Control"] = "no-store"
+    return ActivityResponse(
+        user_id=user.id, email=user.email, tier=user.tier, sessions=sessions, attempts=attempts,
+        landed=landed, clip_retention_consent=user.clip_retention_consent,
     )
 
 

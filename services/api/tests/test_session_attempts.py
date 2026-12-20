@@ -147,3 +147,36 @@ def test_account_delete_purges_session_attempts(client: TestClient) -> None:
             db.exec(select(SessionAttemptModel).where(SessionAttemptModel.user_id == user_id)).first()
             is None
         )
+
+
+def test_activity_counts_only_owned_visible_manual_calls(client: TestClient) -> None:
+    path = "/api/v1/account/activity"
+    assert client.get(path).status_code == 401
+    headers = _headers(client, "activity@onflow.test")
+    other = _headers(client, "different@onflow.test")
+    _create_session(client, other)
+    _create_session(client, headers)
+    session_id = _create_session(client, headers)
+    attempts = [
+        dict(id=f"activity-{i}", session_id=session_id, trick_id="ollie", canonical_name="Ollie",
+             outcome=outcome, logged_at="2026-07-17T12:00:00Z")
+        for i, outcome in enumerate(["missed", "landed", "landed"])
+    ]
+    for _ in range(2):
+        result = client.post("/api/v1/session-attempts/sync", headers=headers, json={"attempts": attempts})
+        assert result.json()["rejected"] == []
+
+    def counts() -> list[int]:
+        res = client.get(path, headers=headers)
+        assert res.status_code == 200, res.text
+        assert res.headers["cache-control"] == "no-store"
+        assert res.json()["email"] == "activity@onflow.test"
+        return [res.json()[k] for k in ("sessions", "attempts", "landed")]
+
+    assert counts() == [2, 3, 2]
+    with Session(get_engine()) as db:
+        db.get(SessionAttemptModel, "activity-1").deleted_at = datetime.now(timezone.utc)
+        db.commit()
+    assert counts() == [2, 2, 1]
+    assert client.delete(f"/api/v1/sessions/{session_id}", headers=headers).is_success
+    assert counts() == [1, 0, 0]

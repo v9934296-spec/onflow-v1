@@ -76,6 +76,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Activity
+         * @description Count accepted manual outcomes only. Empty sessions still count.
+         */
+        get: operations["get_activity_api_v1_account_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/profile-image": {
         parameters: {
             query?: never;
@@ -1022,6 +1042,23 @@ export interface components {
             why_it_matters: string;
             /** Drill */
             drill?: string | null;
+        };
+        /** ActivityResponse */
+        ActivityResponse: {
+            /** User Id */
+            user_id: string;
+            /** Email */
+            email: string;
+            /** Tier */
+            tier: string;
+            /** Sessions */
+            sessions: number;
+            /** Attempts */
+            attempts: number;
+            /** Landed */
+            landed: number;
+            /** Clip Retention Consent */
+            clip_retention_consent: boolean;
         };
         /** AttemptCompareLatestPayload */
         AttemptCompareLatestPayload: {
@@ -2260,6 +2297,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+        };
+    };
+    get_activity_api_v1_account_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityResponse"];
                 };
             };
         };
