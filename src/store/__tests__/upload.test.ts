@@ -316,3 +316,19 @@ it("blocks unreadable or overlong files before initiate even with stale metadata
   }
   expect(api.initiateUpload).not.toHaveBeenCalled();
 });
+
+it("persists the first completed poll without a second network request", async () => {
+  const { applyJobPoll, pollJob } = await import("../upload");
+  const current = row({ state: "analyzing", clipId: mintClipId("clip") });
+  rows.set(current.localId, current);
+  api.fetchClipJob.mockResolvedValueOnce({ ok: true, data: { status: "completed", clipId: "clip" } })
+    .mockResolvedValueOnce({ ok: false, error: { kind: "offline" } });
+  const response = await pollJob("clip");
+  expect((await applyJobPoll(current, response))?.state).toBe("ready");
+  expect(api.fetchClipJob).toHaveBeenCalledOnce();
+  await setOutboxOutcome(current.localId, "landed");
+  await applyJobPoll(current, response);
+  expect(rows.get(current.localId)?.outcome).toBe("landed");
+  owner.userId = "another";
+  expect(await applyJobPoll(current, response)).toBeNull();
+});

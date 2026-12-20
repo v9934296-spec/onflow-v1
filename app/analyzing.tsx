@@ -11,7 +11,7 @@ import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { getOwnedRow as getOutbox } from "@/store/upload";
 import { useAuthStore } from "@/store/authStore";
 import { useBillingStore } from "@/store/billingStore";
-import { retryAfterSync, pollJob, retryOutboxRow, runOutboxRow } from "@/store/upload";
+import { applyJobPoll, retryAfterSync, pollJob, retryOutboxRow, runOutboxRow } from "@/store/upload";
 import { queryClient } from "@/store/queryClient";
 import { analyzingFailureKind, analyzingPhase, isTerminal, progressFraction } from "@/domain/outbox";
 import type { AnalysisResult, OutboxRow } from "@/domain/models";
@@ -74,30 +74,15 @@ export default function AnalyzingScreen() {
         if (!polled.ok && polled.error.retryAfterSeconds) {
           delay = Math.max(delay, polled.error.retryAfterSeconds * 1000);
         }
+        const settled = await applyJobPoll(current, polled);
+        if (cancelled || useAuthStore.getState().userId !== userId) return;
+        if (!settled) { setMissing(true); return; }
+        setRow(settled);
         if (polled.ok) {
           setJob(polled.data);
-          if (polled.data.status === "completed") {
+          if (polled.data.status === "completed" && settled.state === "ready") {
             queryClient.setQueryData(["result", userId, current.clipId], polled.data);
-            await runOutboxRow(localId);
-            router.replace(`/result?clipId=${current.clipId}&localId=${localId}`);
-            return;
           }
-          if (polled.data.status === "failed") {
-            await runOutboxRow(localId);
-            const failed = await getOutbox(localId);
-            if (failed) setRow(failed);
-            return;
-          }
-        } else if (
-          polled.error.kind !== "offline" &&
-          polled.error.kind !== "rate_limited" &&
-          polled.error.kind !== "server" &&
-          (polled.error.status ?? 0) < 500
-        ) {
-          await runOutboxRow(localId);
-          const failed = await getOutbox(localId);
-          if (failed) setRow(failed);
-          return;
         }
       }
 
@@ -118,12 +103,12 @@ export default function AnalyzingScreen() {
         return;
       }
       delay = Math.max(delay, elapsed > 30_000 ? 5_000 : 2_000);
-      timer = setTimeout(() => void tick(), delay);
+      timer = setTimeout(() => void tick().catch(() => { if (!cancelled) setPaused(true); }), delay);
     };
 
-    void tick();
+    void tick().catch(() => { if (!cancelled) setPaused(true); });
     const app = AppState.addEventListener("change", (next) => {
-      if (next === "active" && timer) { clearTimeout(timer); timer = null; void tick(); }
+      if (next === "active" && timer) { clearTimeout(timer); timer = null; void tick().catch(() => { if (!cancelled) setPaused(true); }); }
     });
     return () => {
       cancelled = true;

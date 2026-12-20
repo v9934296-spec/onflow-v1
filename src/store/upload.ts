@@ -268,24 +268,34 @@ async function completePipeline(existing: OutboxRow, allowReupload = true): Prom
   return row;
 }
 
-async function settleJob(row: OutboxRow): Promise<OutboxRow> {
+async function settleJob(row: OutboxRow): Promise<OutboxRow | null> {
   if (!row.clipId) return row;
   await assertActive(row);
-  const polled = await fetchClipJob(row.clipId);
+  return applyJobPoll(row, await fetchClipJob(row.clipId));
+}
+
+/** Consume the validated response once. A delayed poll cannot overwrite a newer row. */
+export async function applyJobPoll(
+  row: OutboxRow, polled: Awaited<ReturnType<typeof fetchClipJob>>,
+): Promise<OutboxRow | null> {
+  const current = await getOwnedRow(row.localId);
+  if (!current || current.clipId !== row.clipId) return null;
+  if (current !== row || current.state !== "analyzing") return current;
+  if (polled.ok && polled.data.clipId && polled.data.clipId !== row.clipId) return null;
   if (!polled.ok) {
     if (isTransientTransportKind(polled.error.kind)) return row;
     const next = withPermanent(row, fromApiError(polled.error, "analysis_failed"));
-    await persistActive(next);
+    await upsertOutbox(next);
     return next;
   }
   if (polled.data.status === "completed") {
     const next: OutboxRow = { ...row, state: "ready", errorKind: null };
-    await persistActive(next);
+    await upsertOutbox(next);
     return next;
   }
   if (polled.data.status === "failed") {
     const next = withPermanent(row, toCatalogErrorKind(polled.data.failureReason, "analysis_failed"));
-    await persistActive(next);
+    await upsertOutbox(next);
     return next;
   }
   return row;
