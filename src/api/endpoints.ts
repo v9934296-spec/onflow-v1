@@ -73,8 +73,14 @@ export async function patchSkaterProfile(
   return ok(mapSkaterProfile(parsed.data));
 }
 
-export async function createSession(): Promise<ApiResult<SkateSession>> {
-  const res = await apiRequest<unknown>("/api/v1/sessions", { method: "POST", json: {} });
+export async function createSession(session?: SkateSession): Promise<ApiResult<SkateSession>> {
+  const res = await apiRequest<unknown>("/api/v1/sessions", {
+    method: "POST",
+    json: session ? {
+      client_session_id: session.id, started_at: session.startedAt,
+      spot_label: session.spotLabel, focus_trick: session.focusTrick,
+    } : {},
+  });
   if (!res.ok) return res;
   const parsed = sessionSchema.safeParse(res.data);
   if (!parsed.success) return fail({ kind: "contract" });
@@ -123,6 +129,7 @@ export async function initiateUpload(input: {
   capturedAt: string;
   clientHintTrickId?: string;
   stance?: string;
+  direction?: string;
 }) {
   const res = await apiRequest<unknown>("/api/v1/clips/initiate-upload", {
     method: "POST",
@@ -136,6 +143,7 @@ export async function initiateUpload(input: {
       captured_at: input.capturedAt,
       client_hint_trick_id: input.clientHintTrickId,
       stance: input.stance,
+      direction: input.direction,
     },
   });
   if (!res.ok) return res;

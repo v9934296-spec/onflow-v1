@@ -109,3 +109,29 @@ it("migrates a legacy session end and drains multiple closes independently after
   expect(kv.get(kvUserKeys.pendingSessionEnd("alpha"))).toBeNull();
   end.mockRestore();
 });
+
+it("replays an offline start before its pending end, keeping the original session ID", async () => {
+  const api = await import("../../api/endpoints");
+  const { startFreeSkateSession, closeSession, restoreActiveSession, retryPendingSessionEnd } = await import("../sessionActions");
+  const { ensureStarted, pendingStarts } = await import("../sessionStarts");
+  const create = vi.spyOn(api, "createSession").mockResolvedValue({ok:false,error:{kind:"offline"}});
+  const end = vi.spyOn(api, "endSession").mockResolvedValue({ok:true,data:alphaSession});
+  const res = await startFreeSkateSession();
+  if (!res.ok) throw new Error("Expected local session");
+  useSessionStore.getState().clearInMemory();
+  useSessionStore.getState().hydrateFromKv();
+  await restoreActiveSession();
+  expect(useSessionStore.getState().session).toEqual(res.data);
+  await closeSession();
+  expect(end).not.toHaveBeenCalled();
+  expect(pendingStarts("beta")).toEqual([]);
+  expect(pendingStarts("alpha")).toEqual([res.data]);
+  create.mockResolvedValue({ok:true,data:res.data});
+  await ensureStarted("alpha",res.data.id);
+  await retryPendingSessionEnd();
+  expect(create.mock.calls.every(([row]) => row?.id === res.data.id && row.startedAt === res.data.startedAt)).toBe(true);
+  expect(end).toHaveBeenCalledWith(res.data.id, expect.any(String));
+  expect(pendingStarts("alpha")).toEqual([]);
+  expect(useSessionStore.getState().pendingEnds).toEqual([]);
+  vi.restoreAllMocks();
+});

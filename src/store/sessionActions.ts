@@ -1,9 +1,10 @@
 import { createSession, endSession as endSessionApi, fetchSession } from "../api/endpoints";
-import { fail, type ApiErrorKind } from "../api/types";
+import { ensureStarted, pendingStarts, queueStart } from "./sessionStarts";
+import { fail, ok, type ApiErrorKind } from "../api/types";
 import { useSessionStore } from "./sessionStore";
 import { kv, kvUserKeys } from "./kv";
 import { useAuthStore } from "./authStore";
-import { mintTrickId } from "../domain/mappers/ids";
+import { mintSessionId, mintTrickId } from "../domain/mappers/ids";
 import type { CatalogTrick, SelectedTrick } from "../domain/models";
 
 export function selectCatalogTrick(
@@ -25,8 +26,17 @@ export async function startFreeSkateSession() {
   if (!owner) return fail({ kind: "unauthorized" });
   const pending = starts.get(owner);
   if (pending) return pending;
-  const request = createSession().then((created) => {
+  const local = {
+    id: mintSessionId(globalThis.crypto?.randomUUID?.() ?? globalThis.expo.uuidv4()),
+    startedAt: new Date().toISOString(), endedAt: null, spotLabel: null, focusTrick: null,
+  };
+  const request = createSession(local).then((created) => {
     if (useAuthStore.getState().userId !== owner) return fail({ kind: "cancelled" });
+    if (!created.ok && ["offline", "server", "cancelled"].includes(created.error.kind)) {
+      queueStart(owner, local);
+      useSessionStore.getState().setSession(local);
+      return ok(local);
+    }
     if (created.ok) useSessionStore.getState().setSession(created.data);
     return created;
   }).finally(() => starts.delete(owner));
@@ -38,7 +48,7 @@ export async function restoreActiveSession() {
   const userId = useAuthStore.getState().userId;
   if (!userId) return;
   const id = kv.get(kvUserKeys.activeSessionId(userId));
-  if (!id) return;
+  if (!id || pendingStarts(userId).some((row) => row.id === id)) return;
   const res = await fetchSession(id);
   if (useAuthStore.getState().userId !== userId || useSessionStore.getState().session?.id !== id) return;
   if (res.ok) {
@@ -84,6 +94,7 @@ export async function closeSession() {
   store.setPendingEnd({ sessionId: session.id, endedAt });
   store.setSession(null);
   store.setTrick(null);
+  if (!owner || !(await ensureStarted(owner, session.id)).ok || useAuthStore.getState().userId !== owner) return;
   const res = await endSessionApi(session.id, endedAt);
   if (useAuthStore.getState().userId === owner && (res.ok || res.error.status === 404)) {
     store.acknowledgeEnd(session.id);
@@ -96,6 +107,7 @@ export async function retryPendingSessionEnd(): Promise<void> {
   if (!owner) return;
   for (const pending of useSessionStore.getState().pendingEnds) {
     if (useAuthStore.getState().userId !== owner) return;
+    if (pendingStarts(owner).some((row) => row.id === pending.sessionId)) continue;
     const res = await endSessionApi(pending.sessionId, pending.endedAt);
     if (useAuthStore.getState().userId !== owner) return;
     if (res.ok || res.error.status === 404) {

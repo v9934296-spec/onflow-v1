@@ -32,6 +32,7 @@ export const kvUserKeys = {
   trickUsage: (userId: string) => `onflow.trickUsage.v2.${userId}`,
   skaterProfile: (userId: string) => `onflow.skaterProfile.v1.${userId}`,
   onboardingDraft: (userId: string) => `onflow.onboardingDraft.v1.${userId}`,
+  pendingStarts: (userId: string) => `onflow.pendingStarts.v1.${userId}`,
   pendingAttempts: (userId: string) => `onflow.pendingAttempts.v1.${userId}`,
   activeSessionId: (userId: string) => `onflow.activeSessionId.v2.${userId}`,
   activeSession: (userId: string) => `onflow.activeSession.v2.${userId}`,
@@ -42,7 +43,7 @@ export const kvUserKeys = {
 const durable = new SQLiteStorage("onflow-work.db");
 
 function isMutation(key: string) {
-  return key === kvKeys.outbox || key.startsWith("onflow.pendingAttempts.") ||
+  return key.startsWith("onflow.pendingStarts.") || key === kvKeys.outbox || key.startsWith("onflow.pendingAttempts.") ||
     key.startsWith("onflow.pendingSessionEnd.") || key.startsWith("onflow.recovery.");
 }
 

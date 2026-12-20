@@ -10,6 +10,7 @@ import {
   retryFrom,
   toCatalogErrorKind,
 } from "../domain/outbox";
+import { ensureStarted } from "./sessionStarts";
 import { inspectVideo } from "./inspectVideo";
 import { stanceWire } from "../domain/tricks";
 import { compressionContract } from "../domain/compression";
@@ -148,6 +149,14 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
   let row: OutboxRow = { ...existing, state: "presigning", errorKind: null };
   await persistActive(row);
 
+  if (row.sessionId) {
+    const started = await ensureStarted(row.ownerUserId, row.sessionId);
+    if (!started.ok) {
+      const failed = applyHttpFailure(row, started.error, "upload_failed_retryable");
+      await persistActive(failed);
+      return failed;
+    }
+  }
   const video = await inspectVideo(row.localUri);
   if (!video || video.duration > compressionContract.maxDurationSeconds) {
     const failed = withPermanent(row, video ? "clip_too_long" : "clip_unreadable");
@@ -166,6 +175,7 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
     capturedAt: row.capturedAt,
     clientHintTrickId: row.trick?.trickId,
     stance: stanceWire(row.trick?.stance),
+    direction: row.trick?.direction?.toLowerCase(),
   });
   if (!initiated.ok) {
     row = applyHttpFailure(row, initiated.error, "upload_failed_retryable");
