@@ -53,3 +53,7 @@ services/api/data/
 
 # Bundled Postgres installer leftovers (not part of the product)
 pgsql/
+
+# Local Expo module sources are required by EAS builds.
+!modules/onflow-video/ios/
+!modules/onflow-video/ios/**

@@ -100,7 +100,7 @@ export default function CaptureScreen() {
    * the skater decides whether to keep it. Nothing uploads from this screen.
    */
   async function finish(uri: string, durationSeconds: number, mediaKind: MediaKind) {
-    const capturedAt = new Date().toISOString();
+    const capturedAt = new Date(mediaKind === "recorded" ? startedAt.current ?? Date.now() : Date.now()).toISOString();
     const info = await FileSystem.getInfoAsync(uri, { size: true });
     if (!info.exists || !("size" in info) || typeof info.size !== "number" || info.size <= 0) {
       setError("clip_unreadable");
@@ -108,7 +108,7 @@ export default function CaptureScreen() {
     }
     const sizeBytes = info.size;
     if (sizeBytes > compressionContract.maxBytes * 0.8) setLargeFile(true);
-    if (sizeBytes > compressionContract.maxBytes) {
+    if (mediaKind !== "imported" && sizeBytes > compressionContract.maxBytes) {
       setError("clip_too_large");
       return;
     }
