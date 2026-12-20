@@ -1,6 +1,7 @@
 """Identity repository: users, sessions, feedback, webhook dedup (Postgres via SQLModel)."""
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -18,6 +19,7 @@ from app.models import (
     FeedEventModel,
     LineAttemptModel,
     MilestoneModel,
+    PendingMediaCleanup,
     RcWebhookDedupModel,
     SessionAttemptModel,
     SessionModel,
@@ -737,9 +739,16 @@ class IdentityRepository:
                 )
             return out
 
-    def purge_user_owned_rows(self, user_id: str) -> None:
-        """Remove user-owned rows except users and consent_events."""
+    def request_account_deletion(self, user_id: str) -> list[str] | None:
+        """Revoke access, purge records and save all storage keys in one commit."""
+        now = _utcnow()
         with self._sf() as session:
+            user = session.exec(select(UserModel).where(UserModel.id == user_id).with_for_update()).first()
+            if user is None or user.pending_deletion_at is not None:
+                return None
+            keys: set[str] = set()
+            for token in session.exec(select(SessionModel).where(SessionModel.user_id == user_id)):
+                session.delete(token)
             for row in session.exec(select(FeedEventModel).where(FeedEventModel.user_id == user_id)):
                 session.delete(row)
             # Attempts reference skate_sessions — delete before sessions.
@@ -748,6 +757,7 @@ class IdentityRepository:
             ):
                 session.delete(row)
             for row in session.exec(select(ClipModel).where(ClipModel.user_id == user_id)):
+                keys.update(k for k in (row.storage_key, row.thumbnail_key) if k)
                 session.delete(row)
             for row in session.exec(
                 select(SkateSessionModel).where(SkateSessionModel.user_id == user_id)
@@ -772,22 +782,17 @@ class IdentityRepository:
             profile = session.get(SkaterProfileModel, user_id)
             if profile is not None:
                 session.delete(profile)
+            user.email = f"deleted-user-{user_id}@onflow.invalid"
+            user.pending_deletion_at = now
+            user.deletion_source = "user"
+            user.tokens_invalidated_at = now
+            user.google_sub = None
+            user.apple_sub = None
+            user.profile_image_url = None
+            user.clip_retention_consent = False
+            session.add(user)
+            session.add(PendingMediaCleanup(
+                user_id=user_id, keys_json=json.dumps(sorted(keys)), requested_at=now,
+            ))
             session.commit()
-
-    def anonymize_user_for_deletion(self, user_id: str) -> UserModel | None:
-        now = _utcnow()
-        with self._sf() as session:
-            row = session.get(UserModel, user_id)
-            if row is None:
-                return None
-            row.email = f"deleted-user-{user_id}@onflow.invalid"
-            row.pending_deletion_at = now
-            row.deletion_source = "user"
-            row.tokens_invalidated_at = now
-            row.google_sub = None
-            row.apple_sub = None
-            row.profile_image_url = None
-            session.add(row)
-            session.commit()
-            session.refresh(row)
-            return row
+            return sorted(keys)

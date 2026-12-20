@@ -1,6 +1,8 @@
 import { apiRequest } from "./client";
 import {
   accountMeSchema,
+  activitySchema,
+  retentionOffSchema,
   deletionReceiptSchema,
   accountExportSchema,
   appleAuthSchema,
@@ -10,6 +12,7 @@ import {
   uploadReceiptSchema,
   clipJobSchema,
   clipHistoryListSchema,
+  sessionHistorySchema,
   sessionSchema,
   trickListSchema,
 } from "./schemas/runtime";
@@ -73,8 +76,14 @@ export async function patchSkaterProfile(
   return ok(mapSkaterProfile(parsed.data));
 }
 
-export async function createSession(): Promise<ApiResult<SkateSession>> {
-  const res = await apiRequest<unknown>("/api/v1/sessions", { method: "POST", json: {} });
+export async function createSession(session?: SkateSession): Promise<ApiResult<SkateSession>> {
+  const res = await apiRequest<unknown>("/api/v1/sessions", {
+    method: "POST",
+    json: session ? {
+      client_session_id: session.id, started_at: session.startedAt,
+      spot_label: session.spotLabel, focus_trick: session.focusTrick,
+    } : {},
+  });
   if (!res.ok) return res;
   const parsed = sessionSchema.safeParse(res.data);
   if (!parsed.success) return fail({ kind: "contract" });
@@ -123,6 +132,7 @@ export async function initiateUpload(input: {
   capturedAt: string;
   clientHintTrickId?: string;
   stance?: string;
+  direction?: string;
 }) {
   const res = await apiRequest<unknown>("/api/v1/clips/initiate-upload", {
     method: "POST",
@@ -136,6 +146,7 @@ export async function initiateUpload(input: {
       captured_at: input.capturedAt,
       client_hint_trick_id: input.clientHintTrickId,
       stance: input.stance,
+      direction: input.direction,
     },
   });
   if (!res.ok) return res;
@@ -227,19 +238,43 @@ export async function syncBilling(hasPro: boolean) {
   });
 }
 
-/** Last 100 account-owned server clips. Remote receipts complement the offline outbox. */
-export async function fetchClipHistory(): Promise<ApiResult<ClipHistoryItem[]>> {
-  const res = await apiRequest<unknown>("/api/v1/clips?limit=100");
+function pagePath(path: string, cursor: string | null) {
+  return `${path}?limit=50${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`;
+}
+
+export async function fetchClipHistory(cursor: string | null = null) {
+  const res = await apiRequest<unknown>(pagePath("/api/v1/clips", cursor));
   if (!res.ok) return res;
   const parsed = clipHistoryListSchema.safeParse(res.data);
   if (!parsed.success) return fail({ kind: "contract" });
-  return ok(parsed.data.clips.map((clip) => ({
-    id: clip.id,
-    session_id: clip.session_id ?? null,
-    trick_id: clip.trick_id ?? null,
-    stance: clip.stance ?? null,
-    upload_status: clip.upload_status,
-    duration_seconds: clip.duration_seconds ?? null,
-    created_at: clip.created_at,
-  })));
+  const items: ClipHistoryItem[] = parsed.data.clips.map((clip) => ({
+    ...clip, session_id: clip.session_id ?? null, trick_id: clip.trick_id ?? null,
+    stance: clip.stance ?? null, duration_seconds: clip.duration_seconds ?? null,
+  }));
+  return ok({ items, cursor: parsed.data.next_cursor ?? null });
+}
+
+export async function fetchSessionHistory(cursor: string | null = null) {
+  const res = await apiRequest<unknown>(pagePath("/api/v1/me/sessions", cursor));
+  if (!res.ok) return res;
+  const parsed = sessionHistorySchema.safeParse(res.data);
+  if (!parsed.success) return fail({ kind: "contract" });
+  const items = parsed.data.items.map((row) => ({
+    ...mapSession(row), clips: row.clip_count, attempts: row.attempt_count, tricks: row.tricks_attempted,
+  }));
+  return ok({ items, cursor: parsed.data.next_cursor ?? null });
+}
+
+export async function fetchActivity() {
+  const res = await apiRequest<unknown>("/api/v1/account/activity");
+  if (!res.ok) return res;
+  return validated(activitySchema.safeParse(res.data));
+}
+
+export async function disableClipRetention() {
+  const res = await apiRequest<unknown>("/api/v1/auth/clip-retention", {
+    method: "POST", json: { consent: false },
+  });
+  if (!res.ok) return res;
+  return validated(retentionOffSchema.safeParse(res.data));
 }

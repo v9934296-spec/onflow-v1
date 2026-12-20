@@ -76,6 +76,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Activity
+         * @description Count accepted manual outcomes only. Empty sessions still count.
+         */
+        get: operations["get_activity_api_v1_account_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/profile-image": {
         parameters: {
             query?: never;
@@ -1023,6 +1043,23 @@ export interface components {
             /** Drill */
             drill?: string | null;
         };
+        /** ActivityResponse */
+        ActivityResponse: {
+            /** User Id */
+            user_id: string;
+            /** Email */
+            email: string;
+            /** Tier */
+            tier: string;
+            /** Sessions */
+            sessions: number;
+            /** Attempts */
+            attempts: number;
+            /** Landed */
+            landed: number;
+            /** Clip Retention Consent */
+            clip_retention_consent: boolean;
+        };
         /** AttemptCompareLatestPayload */
         AttemptCompareLatestPayload: {
             /** Job Id */
@@ -1143,6 +1180,10 @@ export interface components {
         };
         /** ClipHistoryItem */
         ClipHistoryItem: {
+            /** Direction */
+            direction?: string | null;
+            /** Captured At */
+            captured_at?: string | null;
             /** Id */
             id: string;
             /** Session Id */
@@ -1160,11 +1201,15 @@ export interface components {
         };
         /** ClipHistoryList */
         ClipHistoryList: {
+            /** Next Cursor */
+            next_cursor?: string | null;
             /** Clips */
             clips?: components["schemas"]["ClipHistoryItem"][];
         };
         /** ClipInitiateUploadRequest */
         ClipInitiateUploadRequest: {
+            /** Direction */
+            direction?: ("frontside" | "backside") | null;
             /** Session Id */
             session_id?: string | null;
             /** Duration Seconds */
@@ -1740,6 +1785,8 @@ export interface components {
         };
         /** SessionCreate */
         SessionCreate: {
+            /** Client Session Id */
+            client_session_id?: string | null;
             /** Spot Label */
             spot_label?: string | null;
             /** Focus Trick */
@@ -2250,6 +2297,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+        };
+    };
+    get_activity_api_v1_account_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityResponse"];
                 };
             };
         };
@@ -2772,6 +2839,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;

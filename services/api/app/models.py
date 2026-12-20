@@ -14,6 +14,14 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class PendingMediaCleanup(SQLModel, table=True):
+    __tablename__ = "pending_media_cleanup"
+
+    user_id: str = Field(primary_key=True, max_length=64)
+    keys_json: str = Field(sa_column=Column(Text, nullable=False))
+    requested_at: datetime = Field(default_factory=_utcnow)
+
+
 class ClipJobModel(SQLModel, table=True):
     """Persistent clip job record (Postgres or SQLite)."""
 
@@ -291,6 +299,7 @@ class ClipModel(SQLModel, table=True):
     session_id: Optional[str] = Field(default=None, foreign_key="skate_sessions.id", max_length=36)
     trick_id: Optional[str] = Field(default=None, max_length=64)
     stance: Optional[str] = Field(default=None, max_length=16)
+    direction: Optional[str] = Field(default=None, max_length=16)
     storage_key: str = Field(sa_column=Column(Text))
     storage_url: str = Field(default="", sa_column=Column(Text))
     thumbnail_key: Optional[str] = Field(default=None, sa_column=Column(Text))

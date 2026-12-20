@@ -8,13 +8,17 @@ Gemini model or analysis quality.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import and_, case
+from sqlmodel import Session, func, select
 from starlette.responses import JSONResponse, Response
 
 from app.core.auth import get_current_user
+from app.core.database import get_db
 from app.core.config import get_settings
 from app.core.feature_gates import tier_has_feature
 from app.core.rate_limit import (
@@ -24,11 +28,11 @@ from app.core.rate_limit import (
     signed_in_user_key,
 )
 from app.core.tiers import normalize_tier, tier_has_unlimited_analyses
-from app.models import get_analyses_remaining
+from app.models import SessionAttemptModel, SkateSessionModel, UserModel, get_analyses_remaining
 from app.routers.consent import consent_status_from_user
 from app.schemas.consent import ConsentStatus
 from app.schemas.skater_profile import SkaterProfileOut, SkaterProfilePatchRequest
-from app.services.deletion_queue import enqueue_hard_delete, list_v1_clip_storage_keys
+from app.services.deletion_queue import enqueue_hard_delete
 from app.services.skater_profile import to_out, validate_patch
 
 router = APIRouter(prefix="/api/v1/account", tags=["account"])
@@ -86,6 +90,47 @@ def get_me(
         tier=u.tier,
         profile_image_url=u.profile_image_url,
         consent=consent_status_from_user(u),
+    )
+
+
+class ActivityResponse(BaseModel):
+    user_id: str
+    email: str
+    tier: str
+    sessions: int
+    attempts: int
+    landed: int
+    clip_retention_consent: bool
+
+
+@router.get("/activity", response_model=ActivityResponse)
+def get_activity(
+    response: Response,
+    user_id: str = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ActivityResponse:
+    """Count accepted manual outcomes only. Empty sessions still count."""
+    user = db.get(UserModel, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    sessions, attempts, landed = db.exec(
+        select(
+            func.count(func.distinct(SkateSessionModel.id)),
+            func.count(SessionAttemptModel.id),
+            func.count(case((SessionAttemptModel.outcome == "landed", 1))),
+        )
+        .select_from(SkateSessionModel)
+        .outerjoin(SessionAttemptModel, and_(
+            SessionAttemptModel.session_id == SkateSessionModel.id,
+            SessionAttemptModel.user_id == user_id,
+            SessionAttemptModel.deleted_at.is_(None),
+        ))
+        .where(SkateSessionModel.user_id == user_id, SkateSessionModel.deleted_at.is_(None))
+    ).one()
+    response.headers["Cache-Control"] = "no-store"
+    return ActivityResponse(
+        user_id=user.id, email=user.email, tier=user.tier, sessions=sessions, attempts=attempts,
+        landed=landed, clip_retention_consent=user.clip_retention_consent,
     )
 
 
@@ -182,18 +227,13 @@ async def delete_my_account(
     if u.pending_deletion_at is not None:
         return _account_deletion_queued_response()
     enforce_delete_account_rate_limit(user_id)
-    # Capture V1 object keys BEFORE purge_user_owned_rows drops clip rows.
-    # Pending uploads often have storage_key with no clip_jobs row; without this
-    # the hard-delete worker would leave orphaned media in object storage.
-    v1_storage_keys = list_v1_clip_storage_keys(user_id)
-    db.purge_user_owned_rows(user_id)
-    db.delete_sessions_for_user(user_id)
-    db.anonymize_user_for_deletion(user_id)
-    await enqueue_hard_delete(
-        user_id,
-        datetime.now(timezone.utc),
-        extra_storage_keys=v1_storage_keys,
-    )
+    keys = db.request_account_deletion(user_id)
+    if keys is not None:
+        try:
+            await enqueue_hard_delete(user_id, datetime.now(timezone.utc), extra_storage_keys=keys)
+        except Exception:
+            # The committed deletion request is replayed by the worker cron.
+            logging.getLogger(__name__).exception("media_cleanup_dispatch_deferred")
     return _account_deletion_queued_response()
 
 

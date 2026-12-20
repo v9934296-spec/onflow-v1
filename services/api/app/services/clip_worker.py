@@ -630,6 +630,8 @@ async def run_clip_job(
             profile_ctx = analysis_context_line(
                 identity_repository_for_worker().get_skater_profile(job.user_id)
             )
+            if meta.get("direction") in ("frontside", "backside"):
+                profile_ctx = "; ".join(filter(None, [profile_ctx, f"Called direction: {meta['direction']}"]))
             if profile_ctx:
                 from dataclasses import replace as _replace
 

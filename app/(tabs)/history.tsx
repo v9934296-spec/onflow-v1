@@ -1,141 +1,166 @@
-import { Pressable, ScrollView, Text } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { FlatList, Pressable, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { color, space, textStyle } from "@/ui/tokens";
 import { EmptyState } from "@/ui/components/States";
 import { SyncStatus } from "@/ui/components/SyncStatus";
+import { Button } from "@/ui/components/Button";
+import { SegmentedSelector } from "@/ui/components/SegmentedSelector";
 import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useAuthStore } from "@/store/authStore";
-import { listOutboxForUser, listRecoverable } from "@/store/outbox";
+import { drainRecoverable } from "@/store/upload";
+import { listOutboxForUser } from "@/store/outbox";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
 import { useSessionStore } from "@/store/sessionStore";
 import { reconcileOwnedWork } from "@/store/reconcile";
 import { useOffline } from "@/ui/hooks/useOffline";
-import { useCallback, useState } from "react";
-import type { OutboxRow } from "@/domain/models";
-import { historyRowHref } from "@/domain/outbox";
-import { fetchServerClipHistory } from "@/store/history";
-import type { ClipHistoryItem } from "@/domain/models";
+import { groupByTrick, historyEntries, type HistoryEntry } from "@/domain/history";
+import { isTerminal } from "@/domain/outbox";
+import { clipPage, readViewed, sessionLog, sessionPage } from "@/store/history";
+import { formatDuration } from "@/domain/attempts";
+
+const modes = ["Clips", "Sessions", "Tricks"] as const;
+const muted = { ...textStyle.bodySm, color: color.textSecondary };
+const itemStyle = { paddingVertical: space.lg, borderBottomWidth: 1, borderBottomColor: color.hairline };
+const date = (iso: string) => new Date(iso).toLocaleString();
 
 export default function HistoryScreen() {
+  const owner = useAuthStore((s) => s.userId);
+  return owner ? <OwnedHistory key={owner} owner={owner} /> : null;
+}
+
+function ClipRow({ item }: { item: HistoryEntry }) {
   const router = useRouter();
-  const userId = useAuthStore((s) => s.userId);
+  return (
+    <Pressable accessibilityRole={item.href ? "button" : undefined} disabled={!item.href}
+      onPress={() => { if (item.href) router.push(item.href); }} style={itemStyle}>
+      <Text style={{ ...textStyle.mono, color: item.unread ? color.neon : color.alum }}>
+        {item.unread ? "NEW · " : ""}{item.state.toUpperCase().replace(/_/g, " ")}
+      </Text>
+      <Text style={{ ...textStyle.h2, color: color.textPrimary }}>{item.name}</Text>
+      <Text style={muted}>{date(item.at)} · {item.details}</Text>
+    </Pressable>
+  );
+}
+
+function SessionRecap({ owner, id }: { owner: string; id: string }) {
+  const log = useQuery({ queryKey: ["sessionLog", owner, id], queryFn: () => sessionLog(owner, id) });
+  if (log.isError) return <Button label="Retry loading attempts" onPress={() => void log.refetch()} />;
+  if (!log.data) return <Text style={muted}>Loading attempts…</Text>;
+  if (!log.data.length) return <Text style={muted}>No synced outcomes in this session.</Text>;
+  return (
+    <View style={{ gap: space.sm, paddingVertical: space.md }}>
+      <Text style={{ ...textStyle.label, color: color.neon }}>
+        {log.data.filter((a) => a.outcome === "landed").length} landed · {log.data.length} recorded
+      </Text>
+      {log.data.map((attempt) => (
+        <Text key={attempt.id} style={muted}>
+          {new Date(attempt.loggedAt).toLocaleTimeString()} · {attempt.canonicalName} · {attempt.outcome}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+function OwnedHistory({ owner }: { owner: string }) {
+  const [mode, setMode] = useState<typeof modes[number]>("Clips");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [viewed, setViewed] = useState(() => readViewed(owner));
   const queue = useSessionAttemptsStore((s) => s.queue);
   const retryDead = useSessionAttemptsStore((s) => s.retryDead);
   const dismissDead = useSessionAttemptsStore((s) => s.dismissDead);
-  const sessionEndPending = useSessionStore((s) => s.pendingEnd != null);
+  const ends = useSessionStore((s) => s.pendingEnds.length);
   const offline = useOffline();
-  const [loading, setLoading] = useState(true);
-  const [unavailable, setUnavailable] = useState(false);
-  const [rows, setRows] = useState<OutboxRow[]>([]);
-  const [clipsQueued, setClipsQueued] = useState(0);
-  const [serverRows, setServerRows] = useState<ClipHistoryItem[]>([]);
-  useFocusEffect(
-    useCallback(() => {
-      if (!userId) {
-        setRows([]);
-        setClipsQueued(0);
-        setServerRows([]);
-        return;
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    setViewed(readViewed(owner));
+    void useSessionAttemptsStore.getState().load(owner, useSessionStore.getState().session?.id ?? null);
+    return () => setFocused(false);
+  }, [owner]));
+  const local = useQuery({
+    queryKey: ["localHistory", owner], queryFn: async () => {
+      const rows = await listOutboxForUser(owner);
+      if (focused && !offline && rows.some((row) => !isTerminal(row))) {
+        void drainRecoverable(owner).catch(() => {});
       }
-      let active = true;
-      const refresh = () => {
-        void listOutboxForUser(userId).then((next) => {
-          if (active) setRows(next.filter((r) => r.state !== "cancelled")
-            .sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt)));
-        });
-        void listRecoverable(userId).then((next) => {
-          if (active) setClipsQueued(next.length);
-        });
-        void fetchServerClipHistory().then((res) => {
-          if (!active) return;
-          setLoading(false);
-          setUnavailable(!res.ok);
-          if (res.ok) setServerRows(res.data);
-        });
-      };
-      refresh();
-      void useSessionAttemptsStore.getState().load(userId, useSessionStore.getState().session?.id ?? null);
-      const interval = setInterval(refresh, 5_000);
-      return () => {
-        active = false;
-        clearInterval(interval);
-      };
-    }, [userId]),
-  );
-
+      return rows;
+    },
+    networkMode: "always", enabled: focused, staleTime: 0,
+    refetchInterval: (query) => focused && !offline && query.state.data?.some((row) => !isTerminal(row)) ? 5000 : false,
+  });
+  const clips = useInfiniteQuery({
+    queryKey: ["clips", owner], initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => clipPage(owner, pageParam),
+    getNextPageParam: (page) => page.cursor, enabled: focused && !offline && mode !== "Sessions",
+    staleTime: 0,
+  });
+  const sessions = useInfiniteQuery({
+    queryKey: ["sessions", owner], initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => sessionPage(owner, pageParam),
+    getNextPageParam: (page) => page.cursor, enabled: focused && !offline && mode === "Sessions",
+    staleTime: 0,
+  });
+  const entries = useMemo(() => historyEntries(
+    local.data ?? [], clips.data?.pages.flatMap((p) => p.items) ?? [], queue, viewed,
+  ), [local.data, clips.data, queue, viewed]);
+  const list = mode === "Sessions" ? sessions : clips;
+  const rows = useMemo(() => {
+    if (mode === "Clips") return entries.map((item) => ({ kind: "clip" as const, item }));
+    if (mode === "Tricks") return groupByTrick(entries).map((item) => ({ kind: "trick" as const, item }));
+    return sessions.data?.pages.flatMap((page) => page.items.map((item) => ({ kind: "session" as const, item }))) ?? [];
+  }, [entries, mode, sessions.data]);
   return (
     <ScreenSafeArea>
-      <ScrollView contentContainerStyle={{ padding: space.xl, gap: space.md }}>
-      <ScreenHeader
-        kicker="Record"
-        title="HISTORY"
-        subtitle="Reopen a review or check a queued clip."
-      />
-      <SyncStatus
-        queue={queue}
-        clipsQueued={clipsQueued}
-        sessionEndPending={sessionEndPending}
-        offline={offline}
-        onRetry={() => {
-          if (!userId) return;
-          void retryDead(userId);
-          void reconcileOwnedWork(userId);
-        }}
-        onDismissDead={(key) => {
-          if (userId) dismissDead(userId, key);
-        }}
-      />
-      {loading || unavailable ? (
-        <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
-          {loading ? "Loading history…" : "Account history unavailable. Showing clips already loaded on this phone."}
-        </Text>
-      ) : null}
-      {!loading && !unavailable && rows.length === 0 && serverRows.length === 0 ? (
-        <EmptyState title="No clips yet" body="Filmed attempts show up here with their real state — queued, uploading, analyzing, ready, or failed." />
-      ) : (
-        rows.map((row) => {
-          const href = historyRowHref(row);
+      <FlatList<(typeof rows)[number]>
+        contentContainerStyle={{ padding: space.xl }}
+        data={rows}
+        keyExtractor={(row) => row.kind + row.item.id}
+        refreshing={list.isRefetching}
+        onRefresh={() => { void local.refetch(); if (!offline) void list.refetch(); }}
+        ListHeaderComponent={<View style={{ gap: space.md }}>
+          <ScreenHeader kicker="Record" title="HISTORY" subtitle="Reopen a review or check a queued clip." />
+          <SyncStatus queue={queue} clipsQueued={local.data?.filter((row) => !isTerminal(row)).length ?? 0}
+            sessionEndPending={ends} offline={offline}
+            onRetry={() => void retryDead(owner).then(() => reconcileOwnedWork(owner)).then(() => local.refetch())}
+            onDismissDead={(key) => { dismissDead(owner, key); void local.refetch(); }} />
+          <SegmentedSelector options={modes} value={mode} accessibilityLabel="History view"
+            onChange={(next) => { if (next) { setExpanded(null); setMode(next); } }} />
+          {mode === "Tricks" && <Text style={muted}>Grouped by called trick across loaded clips.</Text>}
+          {offline || list.isError ? <Text style={muted}>Account history unavailable. Showing saved items on this phone.</Text>
+            : list.isPending ? <Text style={muted}>Loading history…</Text> : null}
+          {list.isError && !offline && <Button label="Retry History" onPress={() => void list.refetch()} />}
+        </View>}
+        ListEmptyComponent={!offline && list.isSuccess
+          ? <EmptyState title={mode === "Sessions" ? "No sessions yet" : "No clips yet"}
+              body="Start a session and film a trick to build your history." /> : null}
+        renderItem={({ item: row }) => {
+          if (row.kind === "clip") return <ClipRow item={row.item} />;
+          const open = expanded === row.item.id;
+          const duration = row.kind === "session" && row.item.endedAt
+            ? formatDuration((Date.parse(row.item.endedAt) - Date.parse(row.item.startedAt)) / 1000) : null;
           return (
-            <Pressable
-              key={row.localId}
-              disabled={!href}
-              accessibilityRole={href ? "button" : undefined}
-              onPress={() => {
-                if (href) router.push(href);
-              }}
-              style={{ paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.hairline }}
-            >
-              <Text style={{ ...textStyle.mono, color: color.alum }}>{row.state.toUpperCase()}</Text>
-              <Text style={{ ...textStyle.body, color: color.textPrimary }}>
-                {[row.trick?.canonicalName, row.trick?.stance, row.outcome, new Date(row.capturedAt).toLocaleDateString(), `${Math.round(row.durationSeconds)}s`]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
-            </Pressable>
+            <View>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} style={itemStyle}
+                onPress={() => setExpanded(open ? null : row.item.id)}>
+                <Text style={{ ...textStyle.h2, color: color.textPrimary }}>
+                  {row.kind === "trick" ? row.item.name : date(row.item.startedAt)}
+                </Text>
+                <Text style={muted}>{row.kind === "trick" ? `${row.item.clips.length} clips`
+                  : [row.item.spotLabel, duration ?? "Open", `${row.item.clips} clips`, `${row.item.attempts} attempts`].filter(Boolean).join(" · ")}
+                  {open ? "  −" : "  +"}
+                </Text>
+              </Pressable>
+              {open && (row.kind === "session" ? <SessionRecap owner={owner} id={row.item.id} />
+                : row.item.clips.map((item) => <ClipRow key={item.id} item={item} />))}
+            </View>
           );
-        })
-      )}
-      {serverRows
-        .filter((clip) => !rows.some((local) => local.clipId === clip.id))
-        .map((clip) => (
-          <Pressable
-            key={clip.id}
-            disabled={clip.upload_status !== "analyzed"}
-            accessibilityRole={clip.upload_status === "analyzed" ? "button" : undefined}
-            onPress={() => {
-              if (clip.upload_status === "analyzed") {
-                router.push(`/result?clipId=${clip.id}`);
-              }
-            }}
-            style={{ paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.hairline }}
-          >
-            <Text style={{ ...textStyle.mono, color: color.alum }}>{clip.upload_status.toUpperCase()}</Text>
-            <Text style={{ ...textStyle.body, color: color.textPrimary }}>
-              {[clip.trick_id ?? "Untagged attempt", clip.stance, clip.duration_seconds == null ? null : `${Math.round(clip.duration_seconds)}s`, "Account history"].filter(Boolean).join(" · ")}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+        }}
+        ListFooterComponent={list.hasNextPage && !offline
+          ? <Button label="Load older history" loading={list.isFetchingNextPage} onPress={() => void list.fetchNextPage()} />
+          : null}
+      />
     </ScreenSafeArea>
   );
 }

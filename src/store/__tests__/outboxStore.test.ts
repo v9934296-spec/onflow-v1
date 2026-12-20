@@ -5,6 +5,7 @@ import { kv, kvKeys } from "../kv";
 import {
   cancelOutbox,
   restoreAccountMedia,
+  purgeOutboxForUser,
   sealAccountMedia,
   listOutboxForUser,
   getOutbox,
@@ -124,4 +125,25 @@ it("restores a returning account and expires only verified app copies at 30 days
   expect(remove).toHaveBeenCalledWith(owned.localUri, { idempotent: true });
   expect(await getOutbox("copy")).toBeNull();
   expect(await getOutbox("other")).toEqual(other);
+});
+
+it("isolates a failed file purge and retries it without restoring deleted account data", async () => {
+  remove.mockClear().mockRejectedValueOnce(new Error("busy"));
+  for (const id of ["one", "two"]) {
+    await upsertOutbox(row({ localId: mintLocalId(id), localUri: `file:///docs/onflow/queued-clips/${id}.mp4` }));
+  }
+  await upsertOutbox(row({ localUri: "file:///library/original.mp4" }));
+  const other = row({ localId: mintLocalId("other"), ownerUserId: mintUserId("other") });
+  await upsertOutbox(other);
+  await expect(purgeOutboxForUser("user-1")).rejects.toThrow("deletion pending");
+  resetOutboxStoreForTests();
+  expect(remove).toHaveBeenCalledTimes(2);
+  expect(await listOutboxForUser("user-1")).toEqual([]);
+  expect((await getOutbox("one"))?.sealedUntil).toBe(0);
+  expect(await getOutbox("two")).toBeNull();
+  expect(await getOutbox("local-1")).toBeNull();
+  await restoreAccountMedia("user-1");
+  expect(await getOutbox("one")).toBeNull();
+  expect(await getOutbox("other")).toEqual(other);
+  expect(remove).toHaveBeenCalledTimes(3);
 });

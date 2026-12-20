@@ -1,5 +1,7 @@
 # OnFlow iOS release review
 
+This review records an earlier revision. See the [updated implementation and outstanding release checks](launch-recovery.md).
+
 **Hold TestFlight and public release.** The branch incorporates the API settings and fresh installation migrations from the deployed beta revision `969b383`. It keeps the original bundle ID, Apple-only sign-in, live monthly and annual offerings and existing Pro entitlement.
 
 ## What changed

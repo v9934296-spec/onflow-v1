@@ -104,6 +104,8 @@ export interface OutboxRow {
   readonly sealedUntil?: number;
   readonly clipId: ClipId | null;
   readonly sessionId: SessionId | null;
+  /** Preserved across reassignment. Older outbox entries may lack this snapshot. */
+  readonly originalSession?: SkateSession | null;
   readonly state: OutboxState;
   readonly mediaKind: "recorded" | "imported" | "derivative";
   readonly localUri: string;
@@ -131,6 +133,8 @@ export interface ClipHistoryItem {
   readonly session_id: string | null;
   readonly trick_id: string | null;
   readonly stance: string | null;
+  readonly direction?: string | null;
+  readonly captured_at?: string | null;
   readonly upload_status: string;
   readonly duration_seconds: number | null;
   readonly created_at: string;

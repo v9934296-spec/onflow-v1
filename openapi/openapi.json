@@ -109,6 +109,33 @@
         ]
       }
     },
+    "/api/v1/account/activity": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Get Activity",
+        "description": "Count accepted manual outcomes only. Empty sessions still count.",
+        "operationId": "get_activity_api_v1_account_activity_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/account/profile-image": {
       "put": {
         "tags": [
@@ -862,6 +889,23 @@
               "default": 50,
               "title": "Limit"
             }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
           }
         ],
         "responses": {
@@ -1363,16 +1407,6 @@
           }
         },
         "responses": {
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
           "501": {
             "description": "Successful Response",
             "content": {
@@ -1381,6 +1415,16 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Add Participant Api V1 Sessions  Session Id  Participants Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1421,16 +1465,6 @@
           }
         ],
         "responses": {
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
           "501": {
             "description": "Successful Response",
             "content": {
@@ -1439,6 +1473,16 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Remove Participant Api V1 Sessions  Session Id  Participants  Participant User Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2600,6 +2644,49 @@
         ],
         "title": "ActionableCuePayload"
       },
+      "ActivityResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "tier": {
+            "type": "string",
+            "title": "Tier"
+          },
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "landed": {
+            "type": "integer",
+            "title": "Landed"
+          },
+          "clip_retention_consent": {
+            "type": "boolean",
+            "title": "Clip Retention Consent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "email",
+          "tier",
+          "sessions",
+          "attempts",
+          "landed",
+          "clip_retention_consent"
+        ],
+        "title": "ActivityResponse"
+      },
       "AttemptCompareLatestPayload": {
         "properties": {
           "job_id": {
@@ -3092,6 +3179,28 @@
       },
       "ClipHistoryItem": {
         "properties": {
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "captured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -3159,6 +3268,17 @@
       },
       "ClipHistoryList": {
         "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
           "clips": {
             "items": {
               "$ref": "#/components/schemas/ClipHistoryItem"
@@ -3172,6 +3292,21 @@
       },
       "ClipInitiateUploadRequest": {
         "properties": {
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "frontside",
+                  "backside"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
           "session_id": {
             "anyOf": [
               {
@@ -3185,18 +3320,18 @@
           },
           "duration_seconds": {
             "type": "number",
-            "maximum": 30,
-            "exclusiveMinimum": 0,
+            "maximum": 30.0,
+            "exclusiveMinimum": 0.0,
             "title": "Duration Seconds"
           },
           "width_px": {
             "type": "integer",
-            "exclusiveMinimum": 0,
+            "exclusiveMinimum": 0.0,
             "title": "Width Px"
           },
           "height_px": {
             "type": "integer",
-            "exclusiveMinimum": 0,
+            "exclusiveMinimum": 0.0,
             "title": "Height Px"
           },
           "content_type": {
@@ -3209,8 +3344,8 @@
           },
           "size_bytes": {
             "type": "integer",
-            "maximum": 104857600,
-            "exclusiveMinimum": 0,
+            "maximum": 104857600.0,
+            "exclusiveMinimum": 0.0,
             "title": "Size Bytes"
           },
           "client_hint_trick_id": {
@@ -3304,7 +3439,7 @@
         "properties": {
           "schema_version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Schema Version",
             "default": 1
           },
@@ -3417,8 +3552,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 10,
-                "minimum": 0
+                "maximum": 10.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -4258,8 +4393,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 10,
-                "minimum": 0
+                "maximum": 10.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -4300,8 +4435,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 10,
-                "minimum": 0
+                "maximum": 10.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -4922,6 +5057,18 @@
       },
       "SessionCreate": {
         "properties": {
+          "client_session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid4"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Session Id"
+          },
           "spot_label": {
             "anyOf": [
               {

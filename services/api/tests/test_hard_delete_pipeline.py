@@ -244,7 +244,7 @@ async def test_redis_dispatch_matches_registered_hard_delete_worker(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_incomplete_deletion_is_retried_then_surfaces_failure(monkeypatch) -> None:
+async def test_incomplete_deletion_is_retried_then_surfaces_failure(monkeypatch, client) -> None:
     from unittest.mock import AsyncMock
     from arq import Retry
     from app.services import deletion_queue

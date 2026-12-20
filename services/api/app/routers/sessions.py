@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import update as sa_update
 from sqlmodel import Session, func, select
 
@@ -220,18 +221,37 @@ def create_session(
     started = body.started_at or now
     if started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)
+    session_id = str(body.client_session_id) if body.client_session_id else _new_session_id()
+
+    def replay() -> SessionResponse | None:
+        existing = db.get(SkateSessionModel, session_id)
+        if existing is None:
+            return None
+        if (existing.user_id != user_id or existing.deleted_at is not None or
+                (body.started_at is not None and as_utc(existing.started_at) != as_utc(started))):
+            raise HTTPException(status_code=409, detail="session_id_conflict")
+        return _session_to_response(existing, db)
+
+    if body.client_session_id and (prior := replay()):
+        return prior
     row = SkateSessionModel(
-        id=_new_session_id(),
+        id=session_id,
         user_id=user_id,
         spot_label=body.spot_label,
         focus_trick=body.focus_trick,
         notes=body.notes,
-        started_at=started,
+        started_at=as_utc(started),
         created_at=now,
         updated_at=now,
     )
     db.add(row)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if body.client_session_id and (prior := replay()):
+            return prior
+        raise
     db.refresh(row)
     return _session_to_response(row, db)
 

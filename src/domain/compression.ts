@@ -2,7 +2,7 @@
  * EXP-001 candidate contract.
  *
  * These numbers are a starting point for the physical iPhone run, not a closed
- * measurement. Capture encoding waits on filling `docs/exp-001-compression.md`.
+ * measurement. Verify the native encoder against `docs/exp-001-compression.md` before release.
  */
 export const compressionContract = {
   container: "mp4",
