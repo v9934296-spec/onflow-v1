@@ -19,6 +19,7 @@ from app.models import (
     FeedEventModel,
     LineAttemptModel,
     MilestoneModel,
+    PendingAppleRevocation,
     PendingMediaCleanup,
     RcWebhookDedupModel,
     SessionAttemptModel,
@@ -741,13 +742,20 @@ class IdentityRepository:
                 )
             return out
 
-    def request_account_deletion(self, user_id: str) -> list[str] | None:
+    def request_account_deletion(
+        self, user_id: str, *, apple_revocation: tuple[str, str] | None = None,
+    ) -> list[str] | None:
         """Revoke access, purge records and save all storage keys in one commit."""
         now = _utcnow()
         with self._sf() as session:
             user = session.exec(select(UserModel).where(UserModel.id == user_id).with_for_update()).first()
             if user is None or user.pending_deletion_at is not None:
                 return None
+            if apple_revocation is not None:
+                expected_subject, ciphertext = apple_revocation
+                if not user.apple_sub or user.apple_sub != expected_subject:
+                    raise ValueError("apple_account_changed")
+                session.add(PendingAppleRevocation(encrypted_token=ciphertext))
             keys: set[str] = set()
             for token in session.exec(select(SessionModel).where(SessionModel.user_id == user_id)):
                 session.delete(token)

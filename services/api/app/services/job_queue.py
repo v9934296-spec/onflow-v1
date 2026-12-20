@@ -205,10 +205,12 @@ def _worker_redis_settings():
 
 def _worker_cron_jobs():
     from arq import cron
+    from app.services.apple_revocation import replay_apple_revocations
 
     return [
         cron(reap_pending_clips_cron, minute=0, unique=True),
         cron(replay_clip_dispatch, minute=set(range(2, 60, 5)), unique=True),
+        cron(replay_apple_revocations, minute=set(range(1, 60, 2)), unique=True),
         cron(replay_media_cleanup, minute=set(range(0, 60, 5)), unique=True),
     ]
 
