@@ -31,6 +31,9 @@ if (!device || device.distribution !== "internal" || device.ios?.simulator !== f
 if (!production || production.distribution !== "store") fail("TestFlight builds must use distribution=store.");
 
 for (const [name, profile] of [["preview", simulator], ["device-preview", device], ["production", production]]) {
+  if (profile?.ios?.image !== "macos-sequoia-15.6-xcode-26.2") {
+    fail(`${name} must use the Xcode 26.2 image tested by iOS native compile.`);
+  }
   const url = String(profile?.env?.EXPO_PUBLIC_API_URL ?? "");
   try {
     const parsed = new URL(url);

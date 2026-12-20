@@ -8,9 +8,11 @@ permissions:
 
 jobs:
   simulator:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     env:
+      # Match EAS production. Newer Clang releases reject React Native 0.79's fmt 11.0.2.
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
       EXPO_NO_TELEMETRY: "1"
       COCOAPODS_DISABLE_STATS: "true"
     steps:
@@ -21,12 +23,18 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
+      - run: xcodebuild -version
+      - run: npm ci --no-audit --no-fund
       - run: npx --no-install expo prebuild --platform ios --no-install
-      - working-directory: ios
+      - name: Install native dependencies and verify Apple entitlement
+        working-directory: ios
         run: |
           pod install
           grep -Fq 'OnflowVideo (' Podfile.lock
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.applesignin:0' OnFlow/OnFlow.entitlements)" = Default
+      - name: Build OnFlow for the iOS simulator
+        working-directory: ios
+        run: |
           xcodebuild -workspace OnFlow.xcworkspace -scheme OnFlow \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
-            -quiet CODE_SIGNING_ALLOWED=NO build
+            -quiet ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build

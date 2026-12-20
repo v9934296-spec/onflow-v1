@@ -16,7 +16,8 @@
         "EXPO_PUBLIC_API_URL": "https://onflow-v1-production.up.railway.app"
       },
       "ios": {
-        "simulator": true
+        "simulator": true,
+        "image": "macos-sequoia-15.6-xcode-26.2"
       }
     },
     "production": {
@@ -39,7 +40,8 @@
         "EXPO_PUBLIC_API_URL": "https://onflow-v1-production.up.railway.app"
       },
       "ios": {
-        "simulator": false
+        "simulator": false,
+        "image": "macos-sequoia-15.6-xcode-26.2"
       }
     }
   },
