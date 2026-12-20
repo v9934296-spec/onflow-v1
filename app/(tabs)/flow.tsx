@@ -55,7 +55,7 @@ export default function SessionScreen() {
   const loadAttempts = useSessionAttemptsStore((s) => s.load);
   const retryDead = useSessionAttemptsStore((s) => s.retryDead);
   const dismissDead = useSessionAttemptsStore((s) => s.dismissDead);
-  const sessionEndPending = useSessionStore((s) => s.pendingEnd != null);
+  const sessionEndPending = useSessionStore((s) => s.pendingEnds.length);
   const [processing, setProcessing] = useState(0);
   const [endOpen, setEndOpen] = useState(false);
   const [starting, setStarting] = useState(false);

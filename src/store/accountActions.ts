@@ -34,6 +34,7 @@ export async function requestAccountDeletion(userId: string) {
       kvUserKeys.pendingSessionEnd(userId),
       kvUserKeys.pendingAttempts(userId),
       kvUserKeys.pendingStarts(userId),
+      kvUserKeys.viewed(userId),
       `onflow.recovery.attempts.${userId}`,
       kvUserKeys.onboardingDraft(userId),
       kvUserKeys.skaterProfile(userId),

@@ -1,0 +1,34 @@
+import { expect, it } from "vitest";
+import { groupByTrick, historyEntries } from "../history";
+import { mintClipId, mintLocalId, mintTrickId, mintUserId } from "../mappers/ids";
+import type { ClipHistoryItem, OutboxRow } from "../models";
+
+const receipt: ClipHistoryItem = {
+  id: "receipt", session_id: null, trick_id: "kickflip", stance: "switch",
+  direction: "backside", upload_status: "analyzed", duration_seconds: 5,
+  created_at: "2026-10-05T00:00:00Z", captured_at: "2026-10-02T00:00:00Z",
+};
+const local: OutboxRow = {
+  schemaVersion: 1, ownerUserId: mintUserId("owner"), localId: mintLocalId("take"),
+  state: "ready", clipId: mintClipId("receipt"), sessionId: null,
+  localUri: "file:///take.mp4", mediaKind: "recorded", mimeType: "video/mp4", sizeBytes: 100,
+  capturedAt: "2026-10-03T12:00:00Z", durationSeconds: 5, bytesUploaded: 100,
+  attemptCount: 0, nextRetryAt: null, errorKind: null, outcome: "missed",
+  trick: { trickId: mintTrickId("kickflip"), canonicalName: "Kickflip", stance: "Switch", direction: "Backside" },
+};
+
+it("merges server pages by identity and keeps the manual call and local route", () => {
+  const entries = historyEntries([local], [receipt, receipt, {...receipt, id:"old"}], [], new Set(["receipt"]));
+  expect(entries.map((item) => item.id)).toEqual(["receipt","old"]);
+  expect(entries[0]).toMatchObject({unread:false,href:"/result?clipId=receipt&localId=take"});
+  expect(entries[0]?.details).toContain("missed");
+  expect(entries[1]?.unread).toBe(true);
+  expect(groupByTrick(entries)).toHaveLength(1);
+});
+
+it("filters sealed and cancelled media and never opens an unprocessed account clip", () => {
+  const rows = historyEntries([{...local,sealedUntil:20},{...local,state:"cancelled"}],
+    [{...receipt,upload_status:"pending"}], [], new Set());
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({href:null,unread:false,at:receipt.captured_at});
+});

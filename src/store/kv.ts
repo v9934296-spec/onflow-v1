@@ -32,6 +32,7 @@ export const kvUserKeys = {
   trickUsage: (userId: string) => `onflow.trickUsage.v2.${userId}`,
   skaterProfile: (userId: string) => `onflow.skaterProfile.v1.${userId}`,
   onboardingDraft: (userId: string) => `onflow.onboardingDraft.v1.${userId}`,
+  viewed: (userId: string) => `onflow.viewed.v1.${userId}`,
   pendingStarts: (userId: string) => `onflow.pendingStarts.v1.${userId}`,
   pendingAttempts: (userId: string) => `onflow.pendingAttempts.v1.${userId}`,
   activeSessionId: (userId: string) => `onflow.activeSessionId.v2.${userId}`,

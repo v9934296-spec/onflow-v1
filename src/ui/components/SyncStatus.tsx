@@ -17,14 +17,14 @@ export function SyncStatus({
 }: {
   queue: readonly AttemptQueueRow[];
   clipsQueued: number;
-  sessionEndPending: boolean;
+  sessionEndPending: boolean | number;
   offline: boolean;
   onRetry: () => void;
   onDismissDead?: (idempotencyKey: string) => void;
 }) {
   const attempts = syncSummary(queue);
   const dead = queue.filter((row) => row.state === "dead");
-  const waiting = attempts.queued + clipsQueued + (sessionEndPending ? 1 : 0);
+  const waiting = attempts.queued + clipsQueued + Number(sessionEndPending);
   if (waiting === 0 && dead.length === 0) return null;
 
   return (

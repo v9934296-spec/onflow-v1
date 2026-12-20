@@ -132,12 +132,24 @@ export const appleAuthSchema = z.object({
   is_new_user: z.boolean().optional(),
 });
 
+export const sessionHistorySchema = z.object({
+  items: z.array(sessionSchema.extend({
+    clip_count: z.number().int().nonnegative(),
+    attempt_count: z.number().int().nonnegative(),
+    tricks_attempted: z.array(z.string()).default([]),
+  })),
+  next_cursor: nullableString,
+});
+
 export const clipHistoryListSchema = z.object({
+  next_cursor: nullableString,
   clips: z.array(z.object({
     id: z.string().min(1),
     session_id: z.string().nullable().optional(),
     trick_id: z.string().nullable().optional(),
-    stance: z.string().nullable().optional(),
+    stance: nullableString,
+    direction: nullableString,
+    captured_at: nullableString,
     upload_status: z.string(),
     duration_seconds: z.number().nullable().optional(),
     created_at: z.string().min(1),

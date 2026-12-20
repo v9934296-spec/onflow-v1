@@ -10,6 +10,7 @@ import {
   uploadReceiptSchema,
   clipJobSchema,
   clipHistoryListSchema,
+  sessionHistorySchema,
   sessionSchema,
   trickListSchema,
 } from "./schemas/runtime";
@@ -235,19 +236,29 @@ export async function syncBilling(hasPro: boolean) {
   });
 }
 
-/** Last 100 account-owned server clips. Remote receipts complement the offline outbox. */
-export async function fetchClipHistory(): Promise<ApiResult<ClipHistoryItem[]>> {
-  const res = await apiRequest<unknown>("/api/v1/clips?limit=100");
+function pagePath(path: string, cursor: string | null) {
+  return `${path}?limit=50${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`;
+}
+
+export async function fetchClipHistory(cursor: string | null = null) {
+  const res = await apiRequest<unknown>(pagePath("/api/v1/clips", cursor));
   if (!res.ok) return res;
   const parsed = clipHistoryListSchema.safeParse(res.data);
   if (!parsed.success) return fail({ kind: "contract" });
-  return ok(parsed.data.clips.map((clip) => ({
-    id: clip.id,
-    session_id: clip.session_id ?? null,
-    trick_id: clip.trick_id ?? null,
-    stance: clip.stance ?? null,
-    upload_status: clip.upload_status,
-    duration_seconds: clip.duration_seconds ?? null,
-    created_at: clip.created_at,
-  })));
+  const items: ClipHistoryItem[] = parsed.data.clips.map((clip) => ({
+    ...clip, session_id: clip.session_id ?? null, trick_id: clip.trick_id ?? null,
+    stance: clip.stance ?? null, duration_seconds: clip.duration_seconds ?? null,
+  }));
+  return ok({ items, cursor: parsed.data.next_cursor ?? null });
+}
+
+export async function fetchSessionHistory(cursor: string | null = null) {
+  const res = await apiRequest<unknown>(pagePath("/api/v1/me/sessions", cursor));
+  if (!res.ok) return res;
+  const parsed = sessionHistorySchema.safeParse(res.data);
+  if (!parsed.success) return fail({ kind: "contract" });
+  const items = parsed.data.items.map((row) => ({
+    ...mapSession(row), clips: row.clip_count, attempts: row.attempt_count, tricks: row.tricks_attempted,
+  }));
+  return ok({ items, cursor: parsed.data.next_cursor ?? null });
 }

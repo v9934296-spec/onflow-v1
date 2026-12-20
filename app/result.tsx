@@ -13,6 +13,7 @@ import {
   jobPollDelayMs,
   type ResultLoadPhase,
 } from "@/domain/resultLoad";
+import { markViewed } from "@/store/history";
 import { getOutbox } from "@/store/outbox";
 import { useAuthStore } from "@/store/authStore";
 import { pollJob } from "@/store/upload";
@@ -170,6 +171,12 @@ export default function ResultScreen() {
     wasOffline.current = offline;
   }, [offline, phase, errorKind]);
 
+  useEffect(() => {
+    if (phase === "ready" && currentUserId && analysis?.clipId === clipId) {
+      markViewed(currentUserId, clipId);
+    }
+  }, [phase, currentUserId, analysis, clipId]);
+
   const resultLeave = leaveDecision({
     screen: "result",
     busy: saving,
@@ -218,10 +225,10 @@ export default function ResultScreen() {
           }}
         >
           <OnFlowButton
-            label="Keep filming"
+            label={session ? "Keep filming" : "History"}
             size="compact"
             variant="secondary"
-            onPress={() => router.replace("/capture")}
+            onPress={() => router.replace(session ? "/capture" : "/history")}
           />
         </View>
       </ScreenSafeArea>
