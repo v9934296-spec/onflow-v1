@@ -161,12 +161,24 @@ export async function restoreAccountMedia(userId: string | null, now = Date.now(
 
 export async function purgeOutboxForUser(userId: string): Promise<void> {
   ensureHydrated();
+  // Seal every row durably before the first file operation. Expired seals
+  // are only eligible for deletion, even if this account signs back in.
   for (const [id, row] of rows) {
-    if (row.ownerUserId !== userId) continue;
-    await removeOwnedCopy(row);
-    rows.delete(id);
-    persist();
+    if (row.ownerUserId === userId) rows.set(id, { ...row, sealedUntil: 0 });
   }
+  persist();
+  let failed = false;
+  for (const [id, row] of rows) {
+    if (row.ownerUserId !== userId || row.sealedUntil !== 0) continue;
+    try {
+      await removeOwnedCopy(row);
+      if (rows.get(id) === row) rows.delete(id);
+    } catch {
+      failed = true;
+    }
+  }
+  persist();
+  if (failed) throw new Error("Local clip deletion pending");
 }
 
 export function newLocalId(): LocalId {
