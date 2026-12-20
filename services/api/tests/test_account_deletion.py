@@ -193,3 +193,34 @@ def test_delete_account_purges_retention_copies(
     r = client.delete("/api/v1/account", headers=auth_headers)
     assert r.status_code == 202, r.text
     assert not (retained / user_id).exists(), "retention dir for user must be removed"
+
+
+def test_queue_outage_replays_pending_video_after_account_revocation(client, auth_headers, monkeypatch):
+    import asyncio
+    from pathlib import Path
+    from unittest.mock import AsyncMock
+
+    from sqlmodel import Session
+    from app.core.database import get_engine
+    from app.models import ClipModel, PendingMediaCleanup
+    from app.routers import account
+    from app.services.deletion_queue import replay_media_cleanup
+
+    uid = client.get("/api/v1/account/me", headers=auth_headers).json()["user_id"]
+    key = f"clips/{uid}/pending.mp4"
+    dest = Path(client.app.state.upload_dir) / key
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(b"pending")
+    with Session(get_engine()) as db:
+        db.add(ClipModel(id="pending", user_id=uid, storage_key=key, storage_url="", upload_status="pending"))
+        db.commit()
+    monkeypatch.setattr(account, "enqueue_hard_delete", AsyncMock(side_effect=TimeoutError()))
+    assert client.delete("/api/v1/account", headers=auth_headers).status_code == 202
+    assert client.get("/api/v1/account/me", headers=auth_headers).status_code == 401
+    with Session(get_engine()) as db:
+        assert key in db.get(PendingMediaCleanup, uid).keys_json
+        assert db.get(ClipModel, "pending") is None
+    assert dest.exists()
+    assert asyncio.run(replay_media_cleanup({})) == 1
+    assert not dest.exists()
+    assert asyncio.run(replay_media_cleanup({})) == 0

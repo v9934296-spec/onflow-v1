@@ -8,6 +8,7 @@ Gemini model or analysis quality.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -28,7 +29,7 @@ from app.models import get_analyses_remaining
 from app.routers.consent import consent_status_from_user
 from app.schemas.consent import ConsentStatus
 from app.schemas.skater_profile import SkaterProfileOut, SkaterProfilePatchRequest
-from app.services.deletion_queue import enqueue_hard_delete, list_v1_clip_storage_keys
+from app.services.deletion_queue import enqueue_hard_delete
 from app.services.skater_profile import to_out, validate_patch
 
 router = APIRouter(prefix="/api/v1/account", tags=["account"])
@@ -182,18 +183,13 @@ async def delete_my_account(
     if u.pending_deletion_at is not None:
         return _account_deletion_queued_response()
     enforce_delete_account_rate_limit(user_id)
-    # Capture V1 object keys BEFORE purge_user_owned_rows drops clip rows.
-    # Pending uploads often have storage_key with no clip_jobs row; without this
-    # the hard-delete worker would leave orphaned media in object storage.
-    v1_storage_keys = list_v1_clip_storage_keys(user_id)
-    db.purge_user_owned_rows(user_id)
-    db.delete_sessions_for_user(user_id)
-    db.anonymize_user_for_deletion(user_id)
-    await enqueue_hard_delete(
-        user_id,
-        datetime.now(timezone.utc),
-        extra_storage_keys=v1_storage_keys,
-    )
+    keys = db.request_account_deletion(user_id)
+    if keys is not None:
+        try:
+            await enqueue_hard_delete(user_id, datetime.now(timezone.utc), extra_storage_keys=keys)
+        except Exception:
+            # The committed deletion request is replayed by the worker cron.
+            logging.getLogger(__name__).exception("media_cleanup_dispatch_deferred")
     return _account_deletion_queued_response()
 
 

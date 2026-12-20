@@ -14,6 +14,14 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class PendingMediaCleanup(SQLModel, table=True):
+    __tablename__ = "pending_media_cleanup"
+
+    user_id: str = Field(primary_key=True, max_length=64)
+    keys_json: str = Field(sa_column=Column(Text, nullable=False))
+    requested_at: datetime = Field(default_factory=_utcnow)
+
+
 class ClipJobModel(SQLModel, table=True):
     """Persistent clip job record (Postgres or SQLite)."""
 

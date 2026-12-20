@@ -8,7 +8,7 @@ import structlog
 from arq.worker import func
 
 from app.core.config import get_settings
-from app.services.deletion_queue import HARD_DELETE_TIMEOUT_SECONDS, hard_delete_user_clips
+from app.services.deletion_queue import HARD_DELETE_TIMEOUT_SECONDS, hard_delete_user_clips, replay_media_cleanup
 
 logger = structlog.get_logger(__name__)
 
@@ -159,7 +159,10 @@ def _worker_redis_settings():
 def _worker_cron_jobs():
     from arq import cron
 
-    return [cron(reap_pending_clips_cron, minute=0, unique=True)]
+    return [
+        cron(reap_pending_clips_cron, minute=0, unique=True),
+        cron(replay_media_cleanup, minute=set(range(0, 60, 5)), unique=True),
+    ]
 
 
 class WorkerSettings:
