@@ -1,6 +1,8 @@
 import { apiRequest } from "./client";
 import {
   accountMeSchema,
+  activitySchema,
+  retentionOffSchema,
   deletionReceiptSchema,
   accountExportSchema,
   appleAuthSchema,
@@ -10,25 +12,14 @@ import {
   uploadReceiptSchema,
   clipJobSchema,
   clipHistoryListSchema,
+  sessionHistorySchema,
   sessionSchema,
-  sessionListSchema,
-  sessionRecapSchema,
-  recordStatsSchema,
   trickListSchema,
 } from "./schemas/runtime";
 import { mapAttempt, mapCatalogTrick, mapSession } from "../domain/mappers/records";
 import { mapClipJob } from "../domain/mappers/clipJob";
 import { mapSkaterProfile, type SkaterProfilePatchWire } from "../domain/mappers/skaterProfile";
-import type {
-  AnalysisResult,
-  Attempt,
-  CatalogTrick,
-  SkateSession,
-  ClipHistoryItem,
-  RecordStats,
-  SessionHistoryItem,
-  SessionRecap,
-} from "../domain/models";
+import type { AnalysisResult, Attempt, CatalogTrick, SkateSession, ClipHistoryItem } from "../domain/models";
 import type { SkaterProfile } from "../domain/skaterProfile";
 import { skaterProfileResponseSchema, skaterProfileSchema } from "./schemas/runtime";
 import type { ApiResult } from "./types";
@@ -85,16 +76,13 @@ export async function patchSkaterProfile(
   return ok(mapSkaterProfile(parsed.data));
 }
 
-export async function createSession(input?: {
-  id?: string;
-  startedAt?: string;
-}): Promise<ApiResult<SkateSession>> {
+export async function createSession(session?: SkateSession): Promise<ApiResult<SkateSession>> {
   const res = await apiRequest<unknown>("/api/v1/sessions", {
     method: "POST",
-    json: {
-      ...(input?.id ? { id: input.id } : {}),
-      ...(input?.startedAt ? { started_at: input.startedAt } : {}),
-    },
+    json: session ? {
+      client_session_id: session.id, started_at: session.startedAt,
+      spot_label: session.spotLabel, focus_trick: session.focusTrick,
+    } : {},
   });
   if (!res.ok) return res;
   const parsed = sessionSchema.safeParse(res.data);
@@ -144,6 +132,7 @@ export async function initiateUpload(input: {
   capturedAt: string;
   clientHintTrickId?: string;
   stance?: string;
+  direction?: string;
 }) {
   const res = await apiRequest<unknown>("/api/v1/clips/initiate-upload", {
     method: "POST",
@@ -157,6 +146,7 @@ export async function initiateUpload(input: {
       captured_at: input.capturedAt,
       client_hint_trick_id: input.clientHintTrickId,
       stance: input.stance,
+      direction: input.direction,
     },
   });
   if (!res.ok) return res;
@@ -248,91 +238,43 @@ export async function syncBilling(hasPro: boolean) {
   });
 }
 
-export interface ClipHistoryPage {
-  readonly clips: ClipHistoryItem[];
-  readonly nextCursor: string | null;
+function pagePath(path: string, cursor: string | null) {
+  return `${path}?limit=50${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`;
 }
 
-export interface SessionHistoryPage {
-  readonly items: SessionHistoryItem[];
-  readonly nextCursor: string | null;
-}
-
-/** Account-owned server clips. Remote receipts complement the offline outbox. */
-export async function fetchClipHistory(cursor?: string | null): Promise<ApiResult<ClipHistoryPage>> {
-  const params = new URLSearchParams({ limit: "30" });
-  if (cursor) params.set("cursor", cursor);
-  const res = await apiRequest<unknown>(`/api/v1/clips?${params.toString()}`);
+export async function fetchClipHistory(cursor: string | null = null) {
+  const res = await apiRequest<unknown>(pagePath("/api/v1/clips", cursor));
   if (!res.ok) return res;
   const parsed = clipHistoryListSchema.safeParse(res.data);
   if (!parsed.success) return fail({ kind: "contract" });
-  return ok({
-    clips: parsed.data.clips.map((clip) => ({
-      id: clip.id,
-      session_id: clip.session_id ?? null,
-      trick_id: clip.trick_id ?? null,
-      stance: clip.stance ?? null,
-      upload_status: clip.upload_status,
-      duration_seconds: clip.duration_seconds ?? null,
-      created_at: clip.created_at,
-    })),
-    nextCursor: parsed.data.next_cursor ?? null,
-  });
+  const items: ClipHistoryItem[] = parsed.data.clips.map((clip) => ({
+    ...clip, session_id: clip.session_id ?? null, trick_id: clip.trick_id ?? null,
+    stance: clip.stance ?? null, duration_seconds: clip.duration_seconds ?? null,
+  }));
+  return ok({ items, cursor: parsed.data.next_cursor ?? null });
 }
 
-export async function fetchSessionHistory(cursor?: string | null): Promise<ApiResult<SessionHistoryPage>> {
-  const params = new URLSearchParams({ limit: "20" });
-  if (cursor) params.set("cursor", cursor);
-  const res = await apiRequest<unknown>(`/api/v1/me/sessions?${params.toString()}`);
+export async function fetchSessionHistory(cursor: string | null = null) {
+  const res = await apiRequest<unknown>(pagePath("/api/v1/me/sessions", cursor));
   if (!res.ok) return res;
-  const parsed = sessionListSchema.safeParse(res.data);
+  const parsed = sessionHistorySchema.safeParse(res.data);
   if (!parsed.success) return fail({ kind: "contract" });
-  return ok({
-    items: parsed.data.items.map((item) => ({
-      id: item.id,
-      spotLabel: item.spot_label ?? null,
-      focusTrick: item.focus_trick ?? null,
-      startedAt: item.started_at,
-      endedAt: item.ended_at ?? null,
-      clipCount: item.clip_count,
-      attemptCount: item.attempt_count,
-      tricksAttempted: item.tricks_attempted ?? [],
-    })),
-    nextCursor: parsed.data.next_cursor ?? null,
-  });
+  const items = parsed.data.items.map((row) => ({
+    ...mapSession(row), clips: row.clip_count, attempts: row.attempt_count, tricks: row.tricks_attempted,
+  }));
+  return ok({ items, cursor: parsed.data.next_cursor ?? null });
 }
 
-export async function fetchSessionRecap(sessionId: string): Promise<ApiResult<SessionRecap>> {
-  const res = await apiRequest<unknown>(`/api/v1/sessions/${encodeURIComponent(sessionId)}/recap`);
+export async function fetchActivity() {
+  const res = await apiRequest<unknown>("/api/v1/account/activity");
   if (!res.ok) return res;
-  const parsed = sessionRecapSchema.safeParse(res.data);
-  if (!parsed.success) return fail({ kind: "contract" });
-  return ok({
-    sessionId: parsed.data.session_id,
-    startedAt: parsed.data.started_at,
-    endedAt: parsed.data.ended_at ?? null,
-    durationSeconds: parsed.data.duration_seconds ?? null,
-    spot: parsed.data.spot ?? null,
-    focusTrick: parsed.data.focus_trick ?? null,
-    clipsCount: parsed.data.clips_count,
-    attemptsCount: parsed.data.attempts_count,
-    landedCount: parsed.data.landed_count ?? null,
-    clips: parsed.data.clips.map((clip) => ({
-      clipId: clip.clip_id,
-      trick: clip.trick ?? null,
-      stance: clip.stance ?? null,
-      landed: clip.landed ?? null,
-      createdAt: clip.created_at,
-    })),
+  return validated(activitySchema.safeParse(res.data));
+}
+
+export async function disableClipRetention() {
+  const res = await apiRequest<unknown>("/api/v1/auth/clip-retention", {
+    method: "POST", json: { consent: false },
   });
-}
-
-export async function fetchRecordStats(): Promise<ApiResult<RecordStats>> {
-  const res = await apiRequest<unknown>("/api/v1/stats/record");
   if (!res.ok) return res;
-  return validated(recordStatsSchema.safeParse(res.data));
-}
-
-export async function fetchAccountIdentity() {
-  return fetchMe();
+  return validated(retentionOffSchema.safeParse(res.data));
 }

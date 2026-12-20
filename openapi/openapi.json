@@ -109,6 +109,33 @@
         ]
       }
     },
+    "/api/v1/account/activity": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Get Activity",
+        "description": "Count accepted manual outcomes only. Empty sessions still count.",
+        "operationId": "get_activity_api_v1_account_activity_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/account/profile-image": {
       "put": {
         "tags": [
@@ -916,7 +943,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 128
                 },
                 {
                   "type": "null"
@@ -1993,37 +2021,6 @@
         ]
       }
     },
-    "/api/v1/stats/record": {
-      "get": {
-        "tags": [
-          "stats"
-        ],
-        "summary": "Get Record Stats",
-        "description": "Three core Profile statistics from skater-reported attempts, never engine guesses.",
-        "operationId": "get_record_stats_api_v1_stats_record_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "integer"
-                  },
-                  "type": "object",
-                  "title": "Response Get Record Stats Api V1 Stats Record Get"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
     "/api/v1/stats/tricks": {
       "get": {
         "tags": [
@@ -2693,6 +2690,49 @@
         ],
         "title": "ActionableCuePayload"
       },
+      "ActivityResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "tier": {
+            "type": "string",
+            "title": "Tier"
+          },
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "landed": {
+            "type": "integer",
+            "title": "Landed"
+          },
+          "clip_retention_consent": {
+            "type": "boolean",
+            "title": "Clip Retention Consent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "email",
+          "tier",
+          "sessions",
+          "attempts",
+          "landed",
+          "clip_retention_consent"
+        ],
+        "title": "ActivityResponse"
+      },
       "AttemptCompareLatestPayload": {
         "properties": {
           "job_id": {
@@ -3252,6 +3292,28 @@
       },
       "ClipHistoryItem": {
         "properties": {
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "captured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -3319,13 +3381,6 @@
       },
       "ClipHistoryList": {
         "properties": {
-          "clips": {
-            "items": {
-              "$ref": "#/components/schemas/ClipHistoryItem"
-            },
-            "type": "array",
-            "title": "Clips"
-          },
           "next_cursor": {
             "anyOf": [
               {
@@ -3336,6 +3391,13 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "clips": {
+            "items": {
+              "$ref": "#/components/schemas/ClipHistoryItem"
+            },
+            "type": "array",
+            "title": "Clips"
           }
         },
         "type": "object",
@@ -3343,6 +3405,21 @@
       },
       "ClipInitiateUploadRequest": {
         "properties": {
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "frontside",
+                  "backside"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
           "session_id": {
             "anyOf": [
               {
@@ -5093,17 +5170,17 @@
       },
       "SessionCreate": {
         "properties": {
-          "id": {
+          "client_session_id": {
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 36
+                "format": "uuid4"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Id"
+            "title": "Client Session Id"
           },
           "spot_label": {
             "anyOf": [

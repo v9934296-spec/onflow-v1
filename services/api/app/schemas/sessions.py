@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, UUID4
 
 
 class SessionCreate(BaseModel):
-    id: str | None = Field(default=None, max_length=36)
+    client_session_id: UUID4 | None = None
     spot_label: str | None = None
     focus_trick: str | None = None
     notes: str | None = None

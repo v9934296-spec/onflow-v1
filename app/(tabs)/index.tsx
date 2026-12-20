@@ -32,7 +32,7 @@ export default function HomeScreen() {
   const attemptQueue = useSessionAttemptsStore((s) => s.queue);
   const retryDead = useSessionAttemptsStore((s) => s.retryDead);
   const dismissDead = useSessionAttemptsStore((s) => s.dismissDead);
-  const sessionEndPending = useSessionStore((s) => s.pendingEnd != null);
+  const sessionEndPending = useSessionStore((s) => s.pendingEnds.length);
   const offline = useOffline();
   const [queued, setQueued] = useState(0);
   const [starting, setStarting] = useState(false);

@@ -212,6 +212,8 @@ class JobListItem(BaseModel):
 
 
 class ClipHistoryItem(BaseModel):
+    direction: str | None = None
+    captured_at: str | None = None
     id: str
     session_id: str | None = None
     trick_id: str | None = None
@@ -222,11 +224,13 @@ class ClipHistoryItem(BaseModel):
 
 
 class ClipHistoryList(BaseModel):
+    next_cursor: str | None = None
     clips: list[ClipHistoryItem] = Field(default_factory=list)
     next_cursor: str | None = None
 
 
 class ClipInitiateUploadRequest(BaseModel):
+    direction: Literal["frontside", "backside"] | None = None
     session_id: str | None = None
     duration_seconds: float = Field(gt=0, le=30)
     width_px: int = Field(gt=0)

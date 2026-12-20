@@ -8,7 +8,7 @@ import structlog
 from arq.worker import func
 
 from app.core.config import get_settings
-from app.services.deletion_queue import HARD_DELETE_TIMEOUT_SECONDS, hard_delete_user_clips
+from app.services.deletion_queue import HARD_DELETE_TIMEOUT_SECONDS, hard_delete_user_clips, replay_media_cleanup
 
 logger = structlog.get_logger(__name__)
 
@@ -52,6 +52,53 @@ async def reap_pending_clips_cron(ctx: dict[str, Any]) -> dict[str, Any]:
     report = await reap_abandoned_pending_clips(storage=build_storage())
     logger.info("cron_pending_reaper", **report)
     return report
+
+
+async def replay_clip_dispatch(ctx: dict[str, Any]) -> dict[str, int]:
+    """Bridge a crash between the quota transaction and ARQ delivery.
+
+    ARQ suppresses duplicate queued deliveries by ID. The worker also takes
+    the database lease before analysis. Never reserve quota during replay.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import and_, or_
+    from sqlmodel import Session, select
+
+    from app.core.database import get_engine
+    from app.models import ClipJobModel as Job, ClipModel as Clip
+
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(minutes=5)
+    legacy_cutoff = now - timedelta(seconds=max(1, get_settings().arq_job_timeout))
+    expired = or_(
+        Job.lease_expires_at <= now,
+        and_(Job.lease_expires_at.is_(None), Job.updated_at <= legacy_cutoff),
+    )
+    with Session(get_engine()) as db:
+        rows = db.exec(
+            select(Job.id, Clip.storage_key, Job.user_id)
+            .join(Clip, Clip.id == Job.id)
+            .where(
+                Clip.user_id == Job.user_id,
+                Clip.deleted_at.is_(None),
+                Clip.upload_status.in_(("pending", "analyzing")),
+                Job.input_reference == "storage:" + Clip.storage_key,
+                or_(
+                    and_(Job.status == "pending", Job.updated_at <= cutoff),
+                    and_(Job.status == "processing", expired),
+                ),
+            )
+            .order_by(Job.updated_at)
+        ).all()
+    dispatched = 0
+    for job_id, key, owner in rows:
+        queued = await ctx["redis"].enqueue_job(
+            "process_clip_job", job_id, key, owner, _job_id=f"clip:{job_id}",
+        )
+        if queued is not None:
+            dispatched += 1
+    return {"eligible": len(rows), "dispatched": dispatched}
 
 
 async def enqueue_clip_job(
@@ -159,7 +206,11 @@ def _worker_redis_settings():
 def _worker_cron_jobs():
     from arq import cron
 
-    return [cron(reap_pending_clips_cron, minute=0, unique=True)]
+    return [
+        cron(reap_pending_clips_cron, minute=0, unique=True),
+        cron(replay_clip_dispatch, minute=set(range(2, 60, 5)), unique=True),
+        cron(replay_media_cleanup, minute=set(range(0, 60, 5)), unique=True),
+    ]
 
 
 class WorkerSettings:
@@ -171,7 +222,9 @@ class WorkerSettings:
     """
 
     functions = [
-        process_clip_job,
+        # The DB stores the result. A cached ARQ result would block an
+        # explicit retry of the same clip ID after the first job failed.
+        func(process_clip_job, keep_result=0),
         func(hard_delete_user_clips, max_tries=3, timeout=HARD_DELETE_TIMEOUT_SECONDS + 10),
         reap_pending_clips_cron,
     ]

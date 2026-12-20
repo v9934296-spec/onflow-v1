@@ -15,6 +15,10 @@ class AppleAuthError(Exception):
     """Invalid, expired, or untrusted Apple ID token."""
 
 
+class AppleAuthUnavailableError(Exception):
+    """Apple's JWKS endpoint could not be reached; token validity is unknown."""
+
+
 _APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys"
 _APPLE_ISSUER = "https://appleid.apple.com"
 _JWKS_TTL_SEC = 24 * 3600
@@ -25,9 +29,13 @@ def _get_apple_jwks() -> dict:
     now = time.time()
     exp = float(_jwks_cache["expires_at"] or 0)
     if _jwks_cache["payload"] is None or now > exp:
-        r = httpx.get(_APPLE_JWKS_URL, timeout=15.0)
-        r.raise_for_status()
-        _jwks_cache["payload"] = r.json()
+        try:
+            r = httpx.get(_APPLE_JWKS_URL, timeout=15.0)
+            r.raise_for_status()
+            payload = r.json()
+        except (httpx.HTTPError, ValueError) as e:
+            raise AppleAuthUnavailableError(str(e)) from e
+        _jwks_cache["payload"] = payload
         _jwks_cache["expires_at"] = now + _JWKS_TTL_SEC
     return _jwks_cache["payload"]  # type: ignore[return-value]
 

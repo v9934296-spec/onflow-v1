@@ -7,21 +7,16 @@ import { useBillingStore } from "@/store/billingStore";
 import { TextField } from "@/ui/components/Form";
 import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useAuthStore } from "@/store/authStore";
-import { useSkaterProfileStore } from "@/store/skaterProfileStore";
-import { useRouter } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useFocusEffect, useRouter } from "expo-router";
 import { listOutboxForUser, RETENTION_DAYS } from "@/store/outbox";
-import { requestAccountDeletion, requestAccountExport } from "@/store/accountActions";
-import { fetchAccountIdentity, fetchServerRecordStats } from "@/store/profile";
-import { experienceCopy, stanceCopy } from "@/ui/copy/personalization";
-import { useFocusEffect } from "expo-router";
+import { loadActivity, stopClipRetention, requestAccountDeletion, requestAccountExport } from "@/store/accountActions";
 import { useCallback, useRef, useState } from "react";
-import type { RecordStats } from "@/domain/models";
 
 export default function ProfileScreen() {
   const router = useRouter();
   const userId = useAuthStore((s) => s.userId);
   const signOut = useAuthStore((s) => s.signOut);
-  const profile = useSkaterProfileStore((s) => s.profile);
   const offline = useOffline();
   const isPro = useBillingStore((s) => s.isPro);
   const syncing = useBillingStore((s) => s.syncing);
@@ -30,30 +25,37 @@ export default function ProfileScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [email, setEmail] = useState<string | null>(null);
-  const [tier, setTier] = useState<string | null>(null);
-  const [stats, setStats] = useState<RecordStats | null>(null);
-  const [statsUnavailable, setStatsUnavailable] = useState(false);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!userId) return;
-      void fetchAccountIdentity().then((res) => {
-        if (!res.ok || useAuthStore.getState().userId !== userId) return;
-        setEmail(res.data.email ?? null);
-        setTier(res.data.tier);
-      });
-      void fetchServerRecordStats().then((res) => {
-        if (useAuthStore.getState().userId !== userId) return;
-        if (!res.ok) {
-          setStatsUnavailable(true);
-          return;
-        }
-        setStatsUnavailable(false);
-        setStats(res.data);
-      });
-    }, [userId]),
-  );
+  const [focused, setFocused] = useState(false);
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => setFocused(false);
+  }, []));
+  const client = useQueryClient();
+  const activityKey = ["accountActivity", userId];
+  const activity = useQuery({
+    queryKey: activityKey, queryFn: () => loadActivity(userId ?? ""),
+    enabled: focused && !!userId && !offline, staleTime: 0,
+  });
+  const profile = activity.data?.user_id === userId ? activity.data : undefined;
+
+  async function optOut() {
+    if (!userId || offline || busy || !profile?.clip_retention_consent) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await client.cancelQueries({ queryKey: activityKey });
+      if (await stopClipRetention(userId)) {
+        client.setQueryData(activityKey, { ...profile, clip_retention_consent: false });
+      } else {
+        setError("Couldn’t confirm the change. Check your connection and try again.");
+      }
+    } catch {
+      setError("Couldn’t confirm the change. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function confirmSignOut() {
     if (!userId || busy) return;
@@ -114,9 +116,6 @@ export default function ProfileScreen() {
     }
   }
 
-  const stance = profile?.naturalStance ? stanceCopy[profile.naturalStance].label : null;
-  const experience = profile?.experienceLevel ? experienceCopy[profile.experienceLevel].label : null;
-
   return (
     <ScreenSafeArea>
       <ScrollView
@@ -125,28 +124,30 @@ export default function ProfileScreen() {
         contentContainerStyle={{ padding: space.xl, gap: space.lg }}
       >
         <ScreenHeader kicker="Account" title="PROFILE" />
-        <View style={{ gap: space.xs }}>
-          <Text style={{ ...textStyle.body, color: color.textPrimary }}>
-            {email ?? "Signed in with Apple"}
-          </Text>
-          <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
-            {[stance, experience, isPro || tier === "pro" ? "Pro" : tier ? "Free" : null]
-              .filter(Boolean)
-              .join(" · ") || "Plan unavailable"}
-          </Text>
-        </View>
-        <View style={{ gap: space.xs }}>
-          <Text style={{ ...textStyle.label, color: color.textSecondary }}>Record</Text>
-          {statsUnavailable || !stats ? (
+        {profile ? (
+          <View style={{ gap: space.md }}>
+            <Text selectable style={{ ...textStyle.body, color: color.textPrimary }}>
+              {profile.email || "Apple account"} · {profile.tier.toUpperCase()}
+            </Text>
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              {([["Sessions", profile.sessions], ["Attempts", profile.attempts], ["Landed", profile.landed]] as const)
+                .map(([label, value]) => (
+                  <View key={label} accessible accessibilityLabel={label + " " + value} style={{ flex: 1, gap: space.xs }}>
+                    <Text style={{ ...textStyle.h1, color: color.textPrimary }}>{value}</Text>
+                    <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>{label}</Text>
+                  </View>
+                ))}
+            </View>
             <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
-              {statsUnavailable ? "Statistics unavailable." : "Loading statistics…"}
+              {offline || activity.isError ? "Last synced counts" : "Synced sessions and your manual calls"}
             </Text>
-          ) : (
-            <Text style={{ ...textStyle.body, color: color.textPrimary }}>
-              {`${stats.sessions} sessions · ${stats.attempts} attempts · ${stats.landed} landed`}
-            </Text>
-          )}
-        </View>
+          </View>
+        ) : (
+          <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
+            {offline ? "Connect to load account statistics." : activity.isError ? "Account statistics unavailable." : "Loading account…"}
+          </Text>
+        )}
+        {activity.isError && !offline && <Button label="Retry account sync" variant="secondary" onPress={() => void activity.refetch()} />}
         <Button label="Personalization" disabled={busy} variant="secondary" onPress={() => router.push("/personalization")} />
         <Button label="Session history" disabled={busy} variant="secondary" onPress={() => router.push("/history")} />
         <Button
@@ -154,6 +155,16 @@ export default function ProfileScreen() {
           disabled={busy}
           onPress={() => router.push("/paywall")}
         />
+        {profile && <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
+          {offline || activity.isError ? "Last synced preference · " : ""}Clip retention for model training is {profile.clip_retention_consent ? "on" : "off"}.
+        </Text>}
+        {profile?.clip_retention_consent && (
+          <Button label="Stop retaining future clips" variant="secondary" disabled={busy || offline}
+            onPress={() => Alert.alert("Stop retaining future clips?", "Previously retained clips will remain. Contact support to request their removal.", [
+              { text: "Cancel", style: "cancel" },
+              { text: "Turn off", onPress: () => void optOut() },
+            ])} />
+        )}
         <LegalLinks includeDeletion />
         {offline ? (
           <Text accessibilityRole="alert" style={{ ...textStyle.bodySm, color: color.amber }}>

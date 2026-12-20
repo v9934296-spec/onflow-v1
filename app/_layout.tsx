@@ -147,7 +147,6 @@ export default function RootLayout() {
           <Stack.Screen name="analyzing" options={{ gestureEnabled: false }} />
           <Stack.Screen name="result" options={{ gestureEnabled: false }} />
           <Stack.Screen name="personalization" />
-          <Stack.Screen name="session-recap" />
           <Stack.Screen name="paywall" options={{ presentation: "modal" }} />
         </Stack>
       </AuthGate>

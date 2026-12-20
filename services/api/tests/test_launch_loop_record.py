@@ -1,4 +1,4 @@
-"""Launch-loop and record contracts: session ids, clip pages, retention, crashes, stats."""
+"""Launch-loop contracts: session ids, clip pages, retention, location strip, crashes."""
 from __future__ import annotations
 
 import uuid
@@ -17,10 +17,10 @@ def _box(box_type: bytes, payload: bytes) -> bytes:
 
 def test_create_session_accepts_client_id_and_is_idempotent(authed_client: TestClient) -> None:
     session_id = str(uuid.uuid4())
-    first = authed_client.post("/api/v1/sessions", json={"id": session_id, "spot_label": "Park"})
+    first = authed_client.post("/api/v1/sessions", json={"client_session_id": session_id, "spot_label": "Park"})
     assert first.status_code == 201, first.text
     assert first.json()["id"] == session_id
-    second = authed_client.post("/api/v1/sessions", json={"id": session_id, "spot_label": "Other"})
+    second = authed_client.post("/api/v1/sessions", json={"client_session_id": session_id, "spot_label": "Other"})
     assert second.status_code == 201, second.text
     assert second.json()["id"] == session_id
     assert second.json()["spot_label"] == "Park"
@@ -28,12 +28,12 @@ def test_create_session_accepts_client_id_and_is_idempotent(authed_client: TestC
 
 def test_create_session_rejects_another_users_id(authed_client: TestClient) -> None:
     session_id = str(uuid.uuid4())
-    created = authed_client.post("/api/v1/sessions", json={"id": session_id})
+    created = authed_client.post("/api/v1/sessions", json={"client_session_id": session_id})
     assert created.status_code == 201
     authed_client.app.state.db.ensure_invite_claim_user("other-session-user", "free")
     conflict = authed_client.post(
         "/api/v1/sessions",
-        json={"id": session_id},
+        json={"client_session_id": session_id},
         headers={"Authorization": "Bearer dev:other-session-user"},
     )
     assert conflict.status_code == 409
@@ -124,28 +124,3 @@ def test_client_crash_ingest_scrubs_and_requires_auth(client: TestClient) -> Non
     )
     assert posted.status_code == 200, posted.text
     assert posted.json()["accepted"] is True
-
-
-def test_record_stats_count_sessions_and_landed_attempts(authed_client: TestClient) -> None:
-    empty = authed_client.get("/api/v1/stats/record")
-    assert empty.status_code == 200
-    assert empty.json() == {"sessions": 0, "attempts": 0, "landed": 0}
-    session_id = authed_client.post("/api/v1/sessions", json={}).json()["id"]
-    synced = authed_client.post(
-        "/api/v1/session-attempts/sync",
-        json={
-            "attempts": [
-                {
-                    "id": "attempt-landed-1",
-                    "session_id": session_id,
-                    "trick_id": "kickflip",
-                    "canonical_name": "Kickflip",
-                    "outcome": "landed",
-                    "logged_at": "2026-12-18T12:00:00Z",
-                }
-            ]
-        },
-    )
-    assert synced.status_code == 200, synced.text
-    stats = authed_client.get("/api/v1/stats/record")
-    assert stats.json() == {"sessions": 1, "attempts": 1, "landed": 1}

@@ -32,6 +32,7 @@ export async function enqueueClip(input: {
     ownerUserId: mintUserId(userId),
     clipId: null,
     sessionId: session ? mintSessionId(session.id) : null,
+    originalSession: session,
     state: "pending",
     mediaKind: input.mediaKind,
     localUri,

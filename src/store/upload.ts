@@ -1,3 +1,4 @@
+import { create } from "zustand";
 import * as FileSystem from "expo-file-system";
 import { completeUpload, fetchClipJob, initiateUpload, refreshUpload } from "../api/endpoints";
 import type { ApiError } from "../api/types";
@@ -10,11 +11,11 @@ import {
   retryFrom,
   toCatalogErrorKind,
 } from "../domain/outbox";
+import { ensureStarted } from "./sessionStarts";
 import { inspectVideo } from "./inspectVideo";
 import { stanceWire } from "../domain/tricks";
 import { compressionContract } from "../domain/compression";
 import { prepareOwnedClip } from "./prepareClip";
-import { hasPendingSessionCreate, syncPendingSessionCreates } from "./sessionActions";
 import { getOutbox, listRecoverable, upsertOutbox } from "./outbox";
 import { useAuthStore } from "./authStore";
 import { mintClipId } from "../domain/mappers/ids";
@@ -125,13 +126,6 @@ async function runUnlocked(localId: string): Promise<OutboxRow | null> {
   if (existing.state === "ready" || existing.state === "cancelled" || existing.state === "failed_permanent") {
     return existing;
   }
-  await syncPendingSessionCreates();
-  const owner = useAuthStore.getState().userId;
-  if (owner && existing.sessionId && hasPendingSessionCreate(owner, existing.sessionId)) {
-    const waiting = withRetry(existing, "offline");
-    await persistActive(waiting);
-    return waiting;
-  }
   const prepared = await prepareOwnedClip(existing.localUri, existing.sizeBytes);
   let working = existing;
   if (prepared.sizeBytes !== existing.sizeBytes) {
@@ -163,6 +157,14 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
   let row: OutboxRow = { ...existing, state: "presigning", errorKind: null };
   await persistActive(row);
 
+  if (row.sessionId) {
+    const started = await ensureStarted(row.ownerUserId, row.sessionId);
+    if (!started.ok) {
+      const failed = applyHttpFailure(row, started.error, "upload_failed_retryable");
+      await persistActive(failed);
+      return failed;
+    }
+  }
   const video = await inspectVideo(row.localUri);
   if (!video || video.duration > compressionContract.maxDurationSeconds) {
     const failed = withPermanent(row, video ? "clip_too_long" : "clip_unreadable");
@@ -181,9 +183,12 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
     capturedAt: row.capturedAt,
     clientHintTrickId: row.trick?.trickId,
     stance: stanceWire(row.trick?.stance),
+    direction: row.trick?.direction?.toLowerCase(),
   });
   if (!initiated.ok) {
-    row = applyHttpFailure(row, initiated.error, "upload_failed_retryable");
+    row = row.sessionId && initiated.error.status === 404
+      ? withPermanent(row, "session_missing")
+      : applyHttpFailure(row, initiated.error, "upload_failed_retryable");
     await persistActive(row);
     return row;
   }
@@ -203,7 +208,7 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
   await persistActive(row);
 
   await assertActive(row);
-  const put = await putFile(initiated.data.upload_url, row.localUri, row.mimeType);
+  const put = await putFile(initiated.data.upload_url, row);
   if (!put.ok) {
     row = withRetry(row, "upload_failed_retryable");
     await persistActive(row);
@@ -238,7 +243,7 @@ async function resumeUpload(existing: OutboxRow): Promise<OutboxRow> {
   let row: OutboxRow = { ...existing, state: "uploading", errorKind: null, bytesUploaded: 0 };
   await persistActive(row);
   await assertActive(row);
-  const put = await putFile(refreshed.data.upload_url, row.localUri, row.mimeType);
+  const put = await putFile(refreshed.data.upload_url, row);
   if (!put.ok) {
     row = withRetry(row, "upload_failed_retryable");
     await persistActive(row);
@@ -283,24 +288,34 @@ async function completePipeline(existing: OutboxRow, allowReupload = true): Prom
   return row;
 }
 
-async function settleJob(row: OutboxRow): Promise<OutboxRow> {
+async function settleJob(row: OutboxRow): Promise<OutboxRow | null> {
   if (!row.clipId) return row;
   await assertActive(row);
-  const polled = await fetchClipJob(row.clipId);
+  return applyJobPoll(row, await fetchClipJob(row.clipId));
+}
+
+/** Consume the validated response once. A delayed poll cannot overwrite a newer row. */
+export async function applyJobPoll(
+  row: OutboxRow, polled: Awaited<ReturnType<typeof fetchClipJob>>,
+): Promise<OutboxRow | null> {
+  const current = await getOwnedRow(row.localId);
+  if (!current || current.clipId !== row.clipId) return null;
+  if (current !== row || current.state !== "analyzing") return current;
+  if (polled.ok && polled.data.clipId && polled.data.clipId !== row.clipId) return null;
   if (!polled.ok) {
     if (isTransientTransportKind(polled.error.kind)) return row;
     const next = withPermanent(row, fromApiError(polled.error, "analysis_failed"));
-    await persistActive(next);
+    await upsertOutbox(next);
     return next;
   }
   if (polled.data.status === "completed") {
     const next: OutboxRow = { ...row, state: "ready", errorKind: null };
-    await persistActive(next);
+    await upsertOutbox(next);
     return next;
   }
   if (polled.data.status === "failed") {
     const next = withPermanent(row, toCatalogErrorKind(polled.data.failureReason, "analysis_failed"));
-    await persistActive(next);
+    await upsertOutbox(next);
     return next;
   }
   return row;
@@ -352,22 +367,34 @@ function isSignedUploadUrl(url: string): boolean {
   }
 }
 
-async function putFile(
-  url: string,
-  localUri: string,
-  mime: string,
-): Promise<{ ok: boolean }> {
+// Partial bytes are display-only. The persisted zero is what makes a
+// restarted PUT refresh its URL instead of prematurely completing the clip.
+type Transfer = { owner: string; sent: number };
+export const useTransfers = create<Record<string, Transfer>>(() => ({}));
+
+async function putFile(url: string, row: OutboxRow): Promise<{ ok: boolean }> {
   if (!isSignedUploadUrl(url)) return { ok: false };
+  let active = true;
   try {
-    const result = await FileSystem.uploadAsync(url, localUri, {
+    const task = FileSystem.createUploadTask(url, row.localUri, {
       httpMethod: "PUT",
       sessionType: FileSystem.FileSystemSessionType.FOREGROUND,
-      headers: { "Content-Type": mime },
+      headers: { "Content-Type": row.mimeType },
       uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+    }, ({ totalBytesSent }) => {
+      if (!active || useAuthStore.getState().userId !== row.ownerUserId ||
+          !Number.isSafeInteger(totalBytesSent) || totalBytesSent <= 0 || totalBytesSent > row.sizeBytes) return;
+      useTransfers.setState({ [row.localId]: { owner: row.ownerUserId, sent: totalBytesSent } });
     });
-    return { ok: result.status >= 200 && result.status < 300 };
+    const result = await task.uploadAsync();
+    return { ok: !!result && result.status >= 200 && result.status < 300 };
   } catch {
     return { ok: false };
+  } finally {
+    active = false;
+    const remaining = { ...useTransfers.getState() };
+    delete remaining[row.localId];
+    useTransfers.setState(remaining, true);
   }
 }
 

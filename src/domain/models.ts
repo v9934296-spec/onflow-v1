@@ -104,6 +104,8 @@ export interface OutboxRow {
   readonly sealedUntil?: number;
   readonly clipId: ClipId | null;
   readonly sessionId: SessionId | null;
+  /** Preserved across reassignment. Older outbox entries may lack this snapshot. */
+  readonly originalSession?: SkateSession | null;
   readonly state: OutboxState;
   readonly mediaKind: "recorded" | "imported" | "derivative";
   readonly localUri: string;
@@ -131,45 +133,10 @@ export interface ClipHistoryItem {
   readonly session_id: string | null;
   readonly trick_id: string | null;
   readonly stance: string | null;
+  readonly direction?: string | null;
+  readonly captured_at?: string | null;
   readonly upload_status: string;
   readonly duration_seconds: number | null;
   readonly created_at: string;
 }
 
-export interface SessionHistoryItem {
-  readonly id: string;
-  readonly spotLabel: string | null;
-  readonly focusTrick: string | null;
-  readonly startedAt: string;
-  readonly endedAt: string | null;
-  readonly clipCount: number;
-  readonly attemptCount: number;
-  readonly tricksAttempted: readonly string[];
-}
-
-export interface SessionRecapClip {
-  readonly clipId: string;
-  readonly trick: string | null;
-  readonly stance: string | null;
-  readonly landed: boolean | null;
-  readonly createdAt: string;
-}
-
-export interface SessionRecap {
-  readonly sessionId: string;
-  readonly startedAt: string;
-  readonly endedAt: string | null;
-  readonly durationSeconds: number | null;
-  readonly spot: string | null;
-  readonly focusTrick: string | null;
-  readonly clipsCount: number;
-  readonly attemptsCount: number;
-  readonly landedCount: number | null;
-  readonly clips: readonly SessionRecapClip[];
-}
-
-export interface RecordStats {
-  readonly sessions: number;
-  readonly attempts: number;
-  readonly landed: number;
-}

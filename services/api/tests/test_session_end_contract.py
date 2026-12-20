@@ -349,3 +349,18 @@ def test_legacy_complete_upload_without_captured_at_uses_window_only(
         headers=headers,
     )
     assert complete.status_code == 200, complete.text
+
+
+def test_replaying_a_local_start_is_idempotent_and_owner_scoped(client: TestClient) -> None:
+    headers = _headers(client, "local-start@onflow.test")
+    other = _headers(client, "other-start@onflow.test")
+    body = {"client_session_id": "90b297d4-c245-4e8c-bb70-8aafc6c8fa51", "started_at": "2026-10-01T12:00:00Z"}
+    for _ in range(2):
+        result = client.post("/api/v1/sessions", json=body, headers=headers)
+        assert result.status_code == 201
+        assert result.json()["id"] == body["client_session_id"]
+        assert result.json()["started_at"] == body["started_at"]
+    assert len(client.get("/api/v1/me/sessions", headers=headers).json()["items"]) == 1
+    assert client.post("/api/v1/sessions", json=body, headers=other).status_code == 409
+    assert client.delete("/api/v1/sessions/" + body["client_session_id"], headers=headers).status_code == 204
+    assert client.post("/api/v1/sessions", json=body, headers=headers).status_code == 409

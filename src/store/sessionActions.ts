@@ -1,11 +1,11 @@
 import { createSession, endSession as endSessionApi, fetchSession } from "../api/endpoints";
-import { fail, ok, type ApiErrorKind, type ApiResult } from "../api/types";
-import { newUuid } from "../domain/ids";
-import { mintSessionId, mintTrickId } from "../domain/mappers/ids";
-import type { CatalogTrick, SelectedTrick, SkateSession } from "../domain/models";
+import { ensureStarted, pendingStarts, queueStart } from "./sessionStarts";
+import { fail, ok, type ApiErrorKind } from "../api/types";
 import { useSessionStore } from "./sessionStore";
 import { kv, kvUserKeys } from "./kv";
 import { useAuthStore } from "./authStore";
+import { mintSessionId, mintTrickId } from "../domain/mappers/ids";
+import type { CatalogTrick, SelectedTrick } from "../domain/models";
 
 export function selectCatalogTrick(
   trick: CatalogTrick,
@@ -19,92 +19,36 @@ export function selectCatalogTrick(
   };
 }
 
-interface PendingSessionCreate {
-  readonly id: string;
-  readonly startedAt: string;
-}
-
-const starts = new Map<string, Promise<ApiResult<SkateSession>>>();
-
-function readPendingCreates(userId: string): PendingSessionCreate[] {
-  const raw = kv.get(kvUserKeys.pendingSessionCreates(userId));
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as PendingSessionCreate[];
-    return Array.isArray(parsed) ? parsed.filter((row) => row?.id && row.startedAt) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writePendingCreates(userId: string, rows: PendingSessionCreate[]): void {
-  if (rows.length === 0) kv.delete(kvUserKeys.pendingSessionCreates(userId));
-  else kv.set(kvUserKeys.pendingSessionCreates(userId), JSON.stringify(rows));
-}
-
-function rememberPendingCreate(userId: string, row: PendingSessionCreate): void {
-  const current = readPendingCreates(userId).filter((item) => item.id !== row.id);
-  writePendingCreates(userId, [...current, row]);
-}
-
-export function hasPendingSessionCreate(userId: string, sessionId: string): boolean {
-  return readPendingCreates(userId).some((row) => row.id === sessionId);
-}
+const starts = new Map<string, ReturnType<typeof createSession>>();
 
 export async function startFreeSkateSession() {
   const owner = useAuthStore.getState().userId;
   if (!owner) return fail({ kind: "unauthorized" });
   const pending = starts.get(owner);
   if (pending) return pending;
-  const request = (async () => {
-    const id = newUuid();
-    const startedAt = new Date().toISOString();
-    const created = await createSession({ id, startedAt });
+  const local = {
+    id: mintSessionId(globalThis.crypto?.randomUUID?.() ?? globalThis.expo.uuidv4()),
+    startedAt: new Date().toISOString(), endedAt: null, spotLabel: null, focusTrick: null,
+  };
+  const request = createSession(local).then((created) => {
     if (useAuthStore.getState().userId !== owner) return fail({ kind: "cancelled" });
-    if (created.ok) {
-      useSessionStore.getState().setSession(created.data);
-      return created;
+    if (!created.ok && ["offline", "server", "cancelled"].includes(created.error.kind)) {
+      queueStart(owner, local);
+      useSessionStore.getState().setSession(local);
+      return ok(local);
     }
-    if (!isTransient(created.error.kind)) return created;
-    const local: SkateSession = {
-      id: mintSessionId(id),
-      startedAt,
-      endedAt: null,
-      spotLabel: null,
-      focusTrick: null,
-    };
-    rememberPendingCreate(owner, { id, startedAt });
-    useSessionStore.getState().setSession(local);
-    return ok(local);
-  })().finally(() => starts.delete(owner));
+    if (created.ok) useSessionStore.getState().setSession(created.data);
+    return created;
+  }).finally(() => starts.delete(owner));
   starts.set(owner, request);
   return request;
-}
-
-export async function syncPendingSessionCreates(): Promise<void> {
-  const owner = useAuthStore.getState().userId;
-  if (!owner) return;
-  const pending = readPendingCreates(owner);
-  if (pending.length === 0) return;
-  const remaining: PendingSessionCreate[] = [];
-  for (const row of pending) {
-    const created = await createSession({ id: row.id, startedAt: row.startedAt });
-    if (useAuthStore.getState().userId !== owner) return;
-    if (created.ok) {
-      const active = useSessionStore.getState().session;
-      if (active?.id === created.data.id) useSessionStore.getState().setSession(created.data);
-      continue;
-    }
-    if (isTransient(created.error.kind)) remaining.push(row);
-  }
-  writePendingCreates(owner, remaining);
 }
 
 export async function restoreActiveSession() {
   const userId = useAuthStore.getState().userId;
   if (!userId) return;
   const id = kv.get(kvUserKeys.activeSessionId(userId));
-  if (!id) return;
+  if (!id || pendingStarts(userId).some((row) => row.id === id)) return;
   const res = await fetchSession(id);
   if (useAuthStore.getState().userId !== userId || useSessionStore.getState().session?.id !== id) return;
   if (res.ok) {
@@ -116,7 +60,7 @@ export async function restoreActiveSession() {
     useSessionStore.getState().setSession(res.data);
     return;
   }
-  if (isTransient(res.error.kind) || hasPendingSessionCreate(userId, id)) return;
+  if (isTransient(res.error.kind)) return;
   useSessionStore.getState().setSession(null);
 }
 
@@ -150,24 +94,24 @@ export async function closeSession() {
   store.setPendingEnd({ sessionId: session.id, endedAt });
   store.setSession(null);
   store.setTrick(null);
-  await syncPendingSessionCreates();
+  if (!owner || !(await ensureStarted(owner, session.id)).ok || useAuthStore.getState().userId !== owner) return;
   const res = await endSessionApi(session.id, endedAt);
-  if (useAuthStore.getState().userId !== owner || useSessionStore.getState().pendingEnd?.sessionId !== session.id) return;
-  if (res.ok || !isTransient(res.error.kind)) {
-    useSessionStore.getState().setPendingEnd(null);
+  if (useAuthStore.getState().userId === owner && (res.ok || res.error.status === 404)) {
+    store.acknowledgeEnd(session.id);
   }
   return res;
 }
 
-/** Foreground retry for an end the server never confirmed. `endSession` keeps an earlier server end time. */
 export async function retryPendingSessionEnd(): Promise<void> {
   const owner = useAuthStore.getState().userId;
-  const pending = useSessionStore.getState().pendingEnd;
-  if (!pending) return;
-  await syncPendingSessionCreates();
-  const res = await endSessionApi(pending.sessionId, pending.endedAt);
-  if (useAuthStore.getState().userId !== owner || useSessionStore.getState().pendingEnd?.sessionId !== pending.sessionId) return;
-  if (res.ok || !isTransient(res.error.kind)) {
-    useSessionStore.getState().setPendingEnd(null);
+  if (!owner) return;
+  for (const pending of useSessionStore.getState().pendingEnds) {
+    if (useAuthStore.getState().userId !== owner) return;
+    if (pendingStarts(owner).some((row) => row.id === pending.sessionId)) continue;
+    const res = await endSessionApi(pending.sessionId, pending.endedAt);
+    if (useAuthStore.getState().userId !== owner) return;
+    if (res.ok || res.error.status === 404) {
+      useSessionStore.getState().acknowledgeEnd(pending.sessionId);
+    }
   }
 }

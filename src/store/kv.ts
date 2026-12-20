@@ -32,23 +32,20 @@ export const kvUserKeys = {
   trickUsage: (userId: string) => `onflow.trickUsage.v2.${userId}`,
   skaterProfile: (userId: string) => `onflow.skaterProfile.v1.${userId}`,
   onboardingDraft: (userId: string) => `onflow.onboardingDraft.v1.${userId}`,
+  viewed: (userId: string) => `onflow.viewed.v1.${userId}`,
+  pendingStarts: (userId: string) => `onflow.pendingStarts.v1.${userId}`,
   pendingAttempts: (userId: string) => `onflow.pendingAttempts.v1.${userId}`,
   activeSessionId: (userId: string) => `onflow.activeSessionId.v2.${userId}`,
   activeSession: (userId: string) => `onflow.activeSession.v2.${userId}`,
   selectedTrick: (userId: string) => `onflow.selectedTrick.v2.${userId}`,
-    pendingSessionEnd: (userId: string) => `onflow.pendingSessionEnd.v2.${userId}`,
-    pendingSessionCreates: (userId: string) => `onflow.pendingSessionCreates.v1.${userId}`,
-    viewedResults: (userId: string) => `onflow.viewedResults.v1.${userId}`,
-    historyCache: (userId: string, key: "clips" | "sessions") => `onflow.historyCache.v1.${userId}.${key}`,
-  } as const;
+  pendingSessionEnd: (userId: string) => `onflow.pendingSessionEnd.v2.${userId}`,
+} as const;
 
 const durable = new SQLiteStorage("onflow-work.db");
 
 function isMutation(key: string) {
-  return key === kvKeys.outbox || key.startsWith("onflow.pendingAttempts.") ||
-    key.startsWith("onflow.pendingSessionEnd.") ||
-    key.startsWith("onflow.pendingSessionCreates.") ||
-    key.startsWith("onflow.recovery.");
+  return key.startsWith("onflow.pendingStarts.") || key === kvKeys.outbox || key.startsWith("onflow.pendingAttempts.") ||
+    key.startsWith("onflow.pendingSessionEnd.") || key.startsWith("onflow.recovery.");
 }
 
 /** Copy each legacy queue only after the database is available. A failed

@@ -1,5 +1,7 @@
 # OnFlow
 
+[Release candidate status and deployment checks](docs/launch-recovery.md)
+
 Launch client (`com.onflow.lite`) and FastAPI backend in one tree.
 
 - **Client:** Expo 53 / this repo root. `npm start`

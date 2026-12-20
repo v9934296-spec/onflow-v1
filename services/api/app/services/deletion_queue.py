@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import shutil
 from datetime import datetime
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 import structlog
 from sqlmodel import Session, select
 
+from app.models import PendingMediaCleanup
 from app.repositories.clip_jobs import ClipJobRepository
 from app.services.object_storage import ObjectStorage
 
@@ -28,31 +30,20 @@ def _storage_key_from_input_reference(input_reference: str) -> str | None:
     return ref
 
 
-def list_v1_clip_storage_keys(user_id: str) -> list[str]:
-    """
-    Collect object-storage keys owned by a user on V1 ``clips`` rows.
-
-    Must be called **before** ``purge_user_owned_rows`` deletes those rows.
-    Pending / abandoned uploads often have a ``storage_key`` with no
-    corresponding ``clip_jobs`` row — hard-delete would otherwise miss them.
-    """
-    uid = (user_id or "").strip()
-    if not uid:
-        return []
-
+async def replay_media_cleanup(ctx: dict[str, Any]) -> int:
+    """Recover missed dispatches and exhausted retries without needing a login."""
     from app.core.database import get_engine
-    from app.models import ClipModel
 
-    keys: list[str] = []
-    seen: set[str] = set()
     with Session(get_engine()) as session:
-        for row in session.exec(select(ClipModel).where(ClipModel.user_id == uid)):
-            for raw in (row.storage_key, row.thumbnail_key):
-                key = (raw or "").strip()
-                if key and key not in seen:
-                    seen.add(key)
-                    keys.append(key)
-    return keys
+        pending = session.exec(select(PendingMediaCleanup).order_by(PendingMediaCleanup.requested_at)).all()
+    for request in pending:
+        try:
+            await enqueue_hard_delete(
+                request.user_id, request.requested_at, extra_storage_keys=json.loads(request.keys_json)
+            )
+        except Exception:
+            logger.exception("media_cleanup_replay_failed")
+    return len(pending)
 
 
 def purge_retention_dir_for_user(user_id: str) -> int:
@@ -95,7 +86,7 @@ def purge_retention_dir_for_user(user_id: str) -> int:
         logger.exception(
             "hard_delete_retention_purge_failed",
         )
-        return 0
+        raise
     return file_count
 
 
@@ -160,12 +151,24 @@ async def hard_delete_user_clips(
         engine = get_engine()
         repo = SqlClipJobRepository(lambda: Session(engine))
         storage = build_storage()
-        return await _hard_delete_user_clips_impl(
+        with Session(engine) as session:
+            pending = session.get(PendingMediaCleanup, user_id)
+            keys = set(extra_storage_keys or [])
+            if pending:
+                keys.update(json.loads(pending.keys_json))
+        result = await _hard_delete_user_clips_impl(
             user_id,
             repo,
             storage,
-            extra_storage_keys=extra_storage_keys,
+            extra_storage_keys=sorted(keys),
         )
+        if pending and not result["failure_count"]:
+            with Session(engine) as session:
+                current = session.get(PendingMediaCleanup, user_id)
+                if current and current.keys_json == pending.keys_json:
+                    session.delete(current)
+                    session.commit()
+        return result
 
     try:
         report = await asyncio.wait_for(_run(), timeout=HARD_DELETE_TIMEOUT_SECONDS)

@@ -76,3 +76,22 @@ async def test_reaper_respects_config_hours(
         limit=10,
     )
     assert report["older_than_hours"] == 1
+
+
+@pytest.mark.asyncio
+async def test_reaper_retries_failed_object_delete(client: TestClient) -> None:
+    from unittest.mock import AsyncMock
+
+    with Session(get_engine()) as db:
+        db.add(ClipModel(
+            id="retry", user_id="owner", storage_key="clips/retry.mp4", storage_url="",
+            upload_status="pending", created_at=datetime.now(timezone.utc) - timedelta(days=2),
+        ))
+        db.commit()
+    storage = AsyncMock()
+    storage.delete.side_effect = [TimeoutError(), None]
+    first = await reap_abandoned_pending_clips(storage=storage)
+    assert first["errors"] == 1 and first["deleted_rows"] == 0
+    second = await reap_abandoned_pending_clips(storage=storage)
+    assert second["deleted_objects"] == second["deleted_rows"] == 1
+    assert storage.delete.await_count == 2

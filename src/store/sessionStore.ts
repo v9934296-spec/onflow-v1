@@ -14,10 +14,12 @@ interface SessionSlice {
   trick: SelectedTrick | null;
   /** A session ended on this phone that the server has not confirmed yet. Persisted. */
   pendingEnd: PendingSessionEnd | null;
+  pendingEnds: readonly PendingSessionEnd[];
+  acknowledgeEnd: (sessionId: string) => void;
   setHydrating: (value: boolean) => void;
   setSession: (session: SkateSession | null) => void;
   setTrick: (trick: SelectedTrick | null) => void;
-  setPendingEnd: (pending: PendingSessionEnd | null) => void;
+  setPendingEnd: (pending: PendingSessionEnd) => void;
   hydrateFromKv: () => void;
   clearInMemory: () => void;
 }
@@ -33,11 +35,25 @@ function readJson<T>(key: string): T | null {
   }
 }
 
+function readEnds(userId: string): PendingSessionEnd[] {
+  const saved = readJson<PendingSessionEnd | PendingSessionEnd[]>(kvUserKeys.pendingSessionEnd(userId));
+  // Previous installations stored a single end.
+  return saved ? (Array.isArray(saved) ? saved : [saved]) : [];
+}
+
+function saveEnds(userId: string, pendingEnds: PendingSessionEnd[]) {
+  const key = kvUserKeys.pendingSessionEnd(userId);
+  if (pendingEnds.length) kv.set(key, JSON.stringify(pendingEnds));
+  else kv.delete(key);
+  return { pendingEnds, pendingEnd: pendingEnds[0] ?? null };
+}
+
 export const useSessionStore = create<SessionSlice>((set) => ({
   hydrating: true,
   session: null,
   trick: null,
   pendingEnd: null,
+  pendingEnds: [],
   setHydrating: (hydrating) => set({ hydrating }),
   setSession: (session) => {
     const userId = useAuthStore.getState().userId;
@@ -61,18 +77,25 @@ export const useSessionStore = create<SessionSlice>((set) => ({
   setPendingEnd: (pendingEnd) => {
     const userId = useAuthStore.getState().userId;
     if (!userId) return;
-    if (pendingEnd) kv.set(kvUserKeys.pendingSessionEnd(userId), JSON.stringify(pendingEnd));
-    else kv.delete(kvUserKeys.pendingSessionEnd(userId));
-    set({ pendingEnd });
+    const pending = readEnds(userId);
+    if (!pending.some((item) => item.sessionId === pendingEnd.sessionId)) pending.push(pendingEnd);
+    set(saveEnds(userId, pending));
+  },
+  acknowledgeEnd: (sessionId) => {
+    const owner = useAuthStore.getState().userId;
+    if (!owner) return;
+    set(saveEnds(owner, readEnds(owner).filter((item) => item.sessionId !== sessionId)));
   },
   hydrateFromKv: () => {
     const userId = useAuthStore.getState().userId;
+    const pendingEnds = userId ? readEnds(userId) : [];
     set({
       trick: userId ? readJson<SelectedTrick>(kvUserKeys.selectedTrick(userId)) : null,
       session: userId ? readJson<SkateSession>(kvUserKeys.activeSession(userId)) : null,
-      pendingEnd: userId ? readJson<PendingSessionEnd>(kvUserKeys.pendingSessionEnd(userId)) : null,
+      pendingEnds,
+      pendingEnd: pendingEnds[0] ?? null,
       hydrating: false,
     });
   },
-  clearInMemory: () => set({ session: null, trick: null, pendingEnd: null, hydrating: false }),
+  clearInMemory: () => set({ session: null, trick: null, pendingEnd: null, pendingEnds: [], hydrating: false }),
 }));

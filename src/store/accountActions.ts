@@ -1,5 +1,5 @@
 import { fail } from "../api/types";
-import { deleteAccount, exportAccount } from "../api/endpoints";
+import { deleteAccount, exportAccount, fetchActivity, disableClipRetention } from "../api/endpoints";
 import { purgeOutboxForUser } from "./outbox";
 import { kv, kvUserKeys } from "./kv";
 import { useAuthStore } from "./authStore";
@@ -32,18 +32,32 @@ export async function requestAccountDeletion(userId: string) {
       kvUserKeys.recentTrickIds(userId),
       kvUserKeys.trickUsage(userId),
       kvUserKeys.pendingSessionEnd(userId),
-      kvUserKeys.pendingSessionCreates(userId),
-      kvUserKeys.viewedResults(userId),
-      kvUserKeys.historyCache(userId, "clips"),
-      kvUserKeys.historyCache(userId, "sessions"),
       kvUserKeys.pendingAttempts(userId),
+      kvUserKeys.pendingStarts(userId),
+      kvUserKeys.viewed(userId),
       `onflow.recovery.attempts.${userId}`,
       kvUserKeys.onboardingDraft(userId),
       kvUserKeys.skaterProfile(userId),
     ]) {
       kv.delete(key);
     }
+    kv.delete("onflow.crashQueue.v1");
     if (useAuthStore.getState().userId === userId) await useAuthStore.getState().signOut();
   }
   return result;
+}
+
+export async function loadActivity(owner: string) {
+  if (!owner || owner !== useAuthStore.getState().userId) throw new Error("Signed out");
+  const result = await fetchActivity();
+  if (!result.ok || result.data.user_id !== owner || useAuthStore.getState().userId !== owner) {
+    throw new Error("Activity unavailable");
+  }
+  return result.data;
+}
+
+export async function stopClipRetention(owner: string) {
+  if (!owner || owner !== useAuthStore.getState().userId) return false;
+  const receipt = await disableClipRetention();
+  return receipt.ok && useAuthStore.getState().userId === owner;
 }

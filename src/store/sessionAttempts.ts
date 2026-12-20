@@ -12,6 +12,7 @@ import {
 } from "../domain/attemptQueue";
 import { mergeAttempts } from "../domain/attempts";
 import type { Attempt } from "../domain/models";
+import { reconcileOutcomes } from "./outbox";
 import { kv, kvUserKeys } from "./kv";
 
 /**
@@ -189,6 +190,11 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
         }
         next.push(row);
       }
+      reconcileOutcomes(
+        userId,
+        due.filter((row) => accepted.has(row.attempt.id)).map((row) => row.attempt),
+        due.filter((row) => rejected.has(row.attempt.id)).map((row) => row.attempt),
+      );
       applyQueue(set, userId, next);
       if (moved.length > 0) set({ confirmed: mergeAttempts(get().confirmed, moved) });
       if ([...rejected.values()].some((reason) => reason !== "duplicate_in_batch") && sessionId) {
@@ -215,6 +221,9 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
 
   dismissDead: (userId, idempotencyKey) => {
     if (userId !== get().userId) return;
+    const dead = get().queue.find((row) => row.idempotencyKey === idempotencyKey && row.state === "dead");
+    if (!dead) return;
+    reconcileOutcomes(userId, [], [dead.attempt]);
     applyQueue(
       set,
       userId,

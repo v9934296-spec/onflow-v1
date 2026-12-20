@@ -6,16 +6,17 @@ const inspectVideo = vi.hoisted(() => vi.fn());
 vi.mock("../inspectVideo", () => ({ inspectVideo }));
 const owner = vi.hoisted(() => ({ userId: "user-1" }));
 vi.mock("../authStore", () => ({ useAuthStore: { getState: () => owner } }));
-const sessionSync = vi.hoisted(() => ({
-  syncPendingSessionCreates: vi.fn(async () => undefined),
-  hasPendingSessionCreate: vi.fn(() => false),
-}));
-vi.mock("../sessionActions", () => sessionSync);
 
 const rows = new Map<string, OutboxRow>();
 
+const uploadAsync = vi.hoisted(() => vi.fn(async () => ({ status: 200 })));
 vi.mock("expo-file-system", () => ({
-  uploadAsync: vi.fn(async () => ({ status: 200 })),
+  createUploadTask: vi.fn((_url, _path, _options, onProgress) => ({
+    uploadAsync: () => {
+      onProgress({ totalBytesSent: 1000 });
+      return uploadAsync();
+    },
+  })),
   FileSystemSessionType: { FOREGROUND: 1 },
   FileSystemUploadType: { BINARY_CONTENT: 0 },
 }));
@@ -36,7 +37,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../api/endpoints", () => api);
 
-import { retryOutboxRow, runOutboxRow, setOutboxOutcome } from "../upload";
+import { useTransfers, retryOutboxRow, runOutboxRow, setOutboxOutcome } from "../upload";
 
 function row(partial: Partial<OutboxRow>): OutboxRow {
   return {
@@ -82,21 +83,9 @@ beforeEach(() => {
   rows.clear();
   inspectVideo.mockResolvedValue({ width: 1280, height: 720, duration: 5.8 });
   vi.clearAllMocks();
-  sessionSync.hasPendingSessionCreate.mockReturnValue(false);
 });
 
 describe("upload pipeline (v1 → services/api contract)", () => {
-  it("waits to upload while the clip's session create is still pending", async () => {
-    sessionSync.hasPendingSessionCreate.mockReturnValue(true);
-    rows.set("local-1", row({ sessionId: mintSessionId("sess-offline") }));
-
-    const waiting = await runOutboxRow("local-1");
-
-    expect(sessionSync.syncPendingSessionCreates).toHaveBeenCalled();
-    expect(waiting).toMatchObject({ state: "failed_retryable", errorKind: "offline" });
-    expect(api.initiateUpload).not.toHaveBeenCalled();
-  });
-
   it("sends the clip's own trick and stance in the backend's wire shape", async () => {
     api.initiateUpload.mockResolvedValue(initiated("clip-a"));
     api.completeUpload.mockResolvedValue({ ok: true, data: {} });
@@ -222,8 +211,7 @@ describe("upload pipeline (v1 → services/api contract)", () => {
   });
 
   it("resumes a failed PUT with a refreshed signed URL and the original clip id", async () => {
-    const fs = await import("expo-file-system");
-    vi.mocked(fs.uploadAsync)
+    uploadAsync
       .mockResolvedValueOnce({ status: 503 } as never)
       .mockResolvedValueOnce({ status: 200 } as never);
     api.initiateUpload.mockResolvedValue(initiated("clip-retry"));
@@ -279,7 +267,6 @@ describe("upload pipeline (v1 → services/api contract)", () => {
   });
 
   it.each(["logout", "cancel", "purge"])("ignores a late presign after %s", async (event) => {
-    const fs = await import("expo-file-system");
     rows.set("local-1", row({}));
     api.initiateUpload.mockImplementationOnce(async () => {
       if (event === "logout") owner.userId = "someone-else";
@@ -288,7 +275,7 @@ describe("upload pipeline (v1 → services/api contract)", () => {
       return initiated("late");
     });
     expect(await runOutboxRow("local-1")).toBeNull();
-    expect(fs.uploadAsync).not.toHaveBeenCalled();
+    expect(uploadAsync).not.toHaveBeenCalled();
     expect(api.completeUpload).not.toHaveBeenCalled();
     if (event === "purge") expect(rows.size).toBe(0);
     if (event === "cancel") expect(rows.get("local-1")?.state).toBe("cancelled");
@@ -332,4 +319,81 @@ it("blocks unreadable or overlong files before initiate even with stale metadata
     expect(await runOutboxRow("local-1")).toMatchObject({ state: "failed_permanent", errorKind });
   }
   expect(api.initiateUpload).not.toHaveBeenCalled();
+});
+
+it("persists the first completed poll without a second network request", async () => {
+  const { applyJobPoll, pollJob } = await import("../upload");
+  const current = row({ state: "analyzing", clipId: mintClipId("clip") });
+  rows.set(current.localId, current);
+  api.fetchClipJob.mockResolvedValueOnce({ ok: true, data: { status: "completed", clipId: "clip" } })
+    .mockResolvedValueOnce({ ok: false, error: { kind: "offline" } });
+  const response = await pollJob("clip");
+  expect((await applyJobPoll(current, response))?.state).toBe("ready");
+  expect(api.fetchClipJob).toHaveBeenCalledOnce();
+  await setOutboxOutcome(current.localId, "landed");
+  await applyJobPoll(current, response);
+  expect(rows.get(current.localId)?.outcome).toBe("landed");
+  owner.userId = "another";
+  expect(await applyJobPoll(current, response)).toBeNull();
+});
+
+describe("missing session recovery", () => {
+  const original = { id: mintSessionId("gone"), startedAt: "2026-10-06T11:00:00Z",
+    endedAt: null, spotLabel: "Park", focusTrick: null };
+  const missing = () => row({ originalSession: original, sessionId: original.id,
+    state: "failed_permanent", errorKind: "session_missing" });
+
+  it("stops on a missing session and keeps all original metadata when explicitly unassigned", async () => {
+    const { recoverClipSession } = await import("../recoverClipSession");
+    api.initiateUpload.mockResolvedValueOnce({ ok: false, error: { kind: "client", status: 404 } });
+    rows.set("local-1", row({ originalSession: original, sessionId: original.id }));
+    expect(await runOutboxRow("local-1")).toMatchObject({ state: "failed_permanent", errorKind: "session_missing" });
+    expect(await recoverClipSession("local-1", "unassigned")).toBe(true);
+    expect(rows.get("local-1")).toMatchObject({ state: "pending", originalSession: original, sessionId: null, capturedAt: missing().capturedAt });
+  });
+
+  it("guards against account switches, stale sessions and moving accepted clips", async () => {
+    const { recoverClipSession } = await import("../recoverClipSession");
+    const { useSessionStore } = await import("../sessionStore");
+    const id = mintSessionId("current");
+    useSessionStore.setState({ session: { ...original, id } });
+    rows.set("local-1", missing());
+    owner.userId = "user-2";
+    expect(await recoverClipSession("local-1", "restore")).toBe(false);
+    owner.userId = "user-1";
+    expect(await recoverClipSession("local-1", mintSessionId("stale"))).toBe(false);
+    rows.set("local-1", { ...missing(), clipId: mintClipId("accepted") });
+    expect(await recoverClipSession("local-1", id)).toBe(false);
+    rows.set("local-1", missing());
+    expect(await recoverClipSession("local-1", id)).toBe(true);
+    expect(rows.get("local-1")?.sessionId).toBe(id);
+    useSessionStore.getState().clearInMemory();
+  });
+
+  it("queues one recreated session at the original spot and time even on double tap", async () => {
+    const { recoverClipSession } = await import("../recoverClipSession");
+    const { pendingStarts } = await import("../sessionStarts");
+    const { useSessionStore } = await import("../sessionStore");
+    rows.set("local-1", missing());
+    expect(await Promise.all([recoverClipSession("local-1", "restore"), recoverClipSession("local-1", "restore")])).toEqual([true, false]);
+    const id = rows.get("local-1")?.sessionId;
+    expect(id).not.toBe(original.id);
+    expect(pendingStarts(owner.userId)).toContainEqual({ ...original, id });
+    expect(useSessionStore.getState().pendingEnds.some((end) => end.sessionId === id)).toBe(true);
+  });
+});
+
+it("shows observed transfer bytes without treating a partial PUT as complete on restart", async () => {
+  rows.set("local-1", row({}));
+  api.initiateUpload.mockResolvedValueOnce(initiated("progress"));
+  const seen: number[] = [];
+  const unsubscribe = useTransfers.subscribe((state) => {
+    if (state["local-1"]) seen.push(state["local-1"].sent);
+  });
+  uploadAsync.mockResolvedValueOnce({ status: 503 });
+  const failed = await runOutboxRow("local-1");
+  unsubscribe();
+  expect(seen).toEqual([1000]);
+  expect(failed?.bytesUploaded).toBe(0);
+  expect(useTransfers.getState()).toEqual({});
 });

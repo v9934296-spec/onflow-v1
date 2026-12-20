@@ -132,57 +132,28 @@ export const appleAuthSchema = z.object({
   is_new_user: z.boolean().optional(),
 });
 
+export const sessionHistorySchema = z.object({
+  items: z.array(sessionSchema.extend({
+    clip_count: z.number().int().nonnegative(),
+    attempt_count: z.number().int().nonnegative(),
+    tricks_attempted: z.array(z.string()).default([]),
+  })),
+  next_cursor: nullableString,
+});
+
 export const clipHistoryListSchema = z.object({
+  next_cursor: nullableString,
   clips: z.array(z.object({
     id: z.string().min(1),
     session_id: z.string().nullable().optional(),
     trick_id: z.string().nullable().optional(),
-    stance: z.string().nullable().optional(),
+    stance: nullableString,
+    direction: nullableString,
+    captured_at: nullableString,
     upload_status: z.string(),
     duration_seconds: z.number().nullable().optional(),
     created_at: z.string().min(1),
   })),
-  next_cursor: z.string().nullable().optional(),
-});
-
-export const sessionListSchema = z.object({
-  items: z.array(z.object({
-    id: z.string().min(1),
-    spot_label: z.string().nullable().optional(),
-    focus_trick: z.string().nullable().optional(),
-    started_at: z.string().min(1),
-    ended_at: z.string().nullable().optional(),
-    clip_count: z.number().int().nonnegative(),
-    attempt_count: z.number().int().nonnegative(),
-    tricks_attempted: z.array(z.string()).optional(),
-  })),
-  next_cursor: z.string().nullable().optional(),
-});
-
-export const sessionRecapSchema = z.object({
-  session_id: z.string().min(1),
-  started_at: z.string().min(1),
-  ended_at: z.string().nullable().optional(),
-  duration_seconds: z.number().nullable().optional(),
-  spot: z.string().nullable().optional(),
-  focus_trick: z.string().nullable().optional(),
-  clips_count: z.number().int().nonnegative(),
-  attempts_count: z.number().int().nonnegative(),
-  landed_count: z.number().nullable().optional(),
-  landed_rate: z.number().nullable().optional(),
-  clips: z.array(z.object({
-    clip_id: z.string().min(1),
-    trick: z.string().nullable().optional(),
-    stance: z.string().nullable().optional(),
-    landed: z.boolean().nullable().optional(),
-    created_at: z.string().min(1),
-  })),
-});
-
-export const recordStatsSchema = z.object({
-  sessions: z.number().int().nonnegative(),
-  attempts: z.number().int().nonnegative(),
-  landed: z.number().int().nonnegative(),
 });
 
 export const deletionReceiptSchema = z.object({ status: z.literal("queued") });
@@ -208,3 +179,15 @@ export const uploadReceiptSchema = z.object({
   user_id: z.string().min(1),
   upload_status: z.string().min(1),
 });
+
+export const activitySchema = z.object({
+  user_id: z.string().min(1),
+  email: z.string(),
+  tier: z.string().min(1),
+  sessions: z.number().int().nonnegative(),
+  attempts: z.number().int().nonnegative(),
+  landed: z.number().int().nonnegative(),
+  clip_retention_consent: z.boolean(),
+}).refine((data) => data.landed <= data.attempts);
+
+export const retentionOffSchema = z.object({ clip_retention_consent: z.literal(false) });

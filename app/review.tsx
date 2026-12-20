@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import * as FileSystem from "expo-file-system";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,6 +13,8 @@ import {
 } from "@/domain/media";
 import { useAuthStore } from "@/store/authStore";
 import { releaseReview, reviewDraft } from "@/store/reviewDraft";
+import { prepareVideo } from "@/store/prepareVideo";
+import { compressionContract } from "@/domain/compression";
 import { enqueueClip } from "@/store/enqueueClip";
 import { mimeFromUri } from "@/domain/tricks";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
@@ -26,7 +28,7 @@ import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { ErrorPanel } from "@/ui/components/States";
 import { TrickSlate } from "@/ui/components/TrickSlate";
 import { useLeaveGuard } from "@/ui/hooks/useLeaveGuard";
-import { space } from "@/ui/tokens";
+import { color, space, textStyle } from "@/ui/tokens";
 
 /**
  * Attempt review. The footage is the hero: it plays immediately, looping,
@@ -43,6 +45,7 @@ export default function ReviewScreen() {
   const session = useSessionStore((s) => s.session);
   const confirmed = useSessionAttemptsStore((s) => s.confirmed);
   const pending = useSessionAttemptsStore((s) => s.pending);
+  const [offerOriginal, setOfferOriginal] = useState(false);
   const [busy, setBusy] = useState(false);
   const enqueueInFlight = useRef(false);
   const [failed, setFailed] = useState(false);
@@ -107,6 +110,47 @@ export default function ReviewScreen() {
     }
   }
 
+  async function accept(useOriginal = false) {
+    if (enqueueInFlight.current || !owner || reviewDraft(takeId, useAuthStore.getState().userId) !== take) return;
+    enqueueInFlight.current = true;
+    setBusy(true);
+    setFailed(false);
+    setOfferOriginal(false);
+    let prepared: Awaited<ReturnType<typeof prepareVideo>> | undefined;
+    try {
+      if (!useOriginal) {
+        try {
+          prepared = await prepareVideo(take.uri);
+        } catch {
+          if (take.sizeBytes <= compressionContract.maxBytes) setOfferOriginal(true);
+          else setFailed(true);
+          return;
+        }
+      }
+      if (reviewDraft(takeId, useAuthStore.getState().userId) !== take) return;
+      const localId = await enqueueClip({
+        uri: prepared?.uri ?? take.uri,
+        durationSeconds: prepared?.durationSeconds ?? take.durationSeconds,
+        sizeBytes: prepared?.sizeBytes ?? take.sizeBytes,
+        mimeType: prepared ? "video/mp4" : mimeFromUri(take.uri),
+        mediaKind: take.mediaKind,
+        capturedAt: imported && prepared?.capturedAt ? prepared.capturedAt : take.capturedAt,
+      });
+      if (!localId) { setFailed(true); return; }
+      releaseReview(takeId, owner);
+      if (useAuthStore.getState().userId === owner) router.replace(`/analyzing?localId=${localId}`);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+      enqueueInFlight.current = false;
+      if (prepared) await prepared.cleanup().catch(() => {
+        // Only a temporary derivative remains. Never retry an accepted upload for this.
+        console.warn("Temporary video cleanup deferred to iOS");
+      });
+    }
+  }
+
   function requestLeave() {
     const decision = leaveDecision({ screen: "review", busy, mediaKind: take.mediaKind });
     if (decision === "block") return;
@@ -147,7 +191,19 @@ export default function ReviewScreen() {
         </View>
       </View>
 
-      {failed ? <ErrorPanel kind="clip_unreadable" onPrimary={() => setFailed(false)} /> : null}
+      <ConfirmDialog
+        visible={offerOriginal}
+        title="Use the original file?"
+        body="OnFlow couldn’t prepare a smaller video. The original may include location and other metadata. Upload it only if you’re comfortable sharing that information."
+        primaryLabel="Upload original"
+        secondaryLabel="Keep reviewing"
+        onPrimary={() => void accept(true)}
+        onSecondary={() => setOfferOriginal(false)}
+      />
+      {busy && <Text accessibilityLiveRegion="polite" style={{ ...textStyle.body, color: color.textPrimary, padding: space.md }}>
+        Preparing your clip…
+      </Text>}
+      {failed ? <ErrorPanel kind={take.sizeBytes > compressionContract.maxBytes ? "clip_too_large" : "clip_unreadable"} onPrimary={() => setFailed(false)} /> : null}
 
       <OnFlowDivider />
       <View
@@ -164,34 +220,7 @@ export default function ReviewScreen() {
           haptic
           loading={busy}
           disabled={fileExists !== true}
-          onPress={() => {
-            if (enqueueInFlight.current || reviewDraft(takeId, useAuthStore.getState().userId) !== clip) return;
-            enqueueInFlight.current = true;
-            setBusy(true);
-            void (async () => {
-              try {
-                const localId = await enqueueClip({
-                  uri: clip.uri,
-                  durationSeconds: clip.durationSeconds,
-                  sizeBytes: clip.sizeBytes,
-                  mimeType: mimeFromUri(clip.uri),
-                  mediaKind: clip.mediaKind,
-                  capturedAt: clip.capturedAt,
-                });
-                if (localId) {
-                  releaseReview(takeId, owner);
-                  router.replace(`/analyzing?localId=${localId}`);
-                  return;
-                }
-                setFailed(true);
-              } catch {
-                setFailed(true);
-              } finally {
-                setBusy(false);
-                enqueueInFlight.current = false;
-              }
-            })();
-          }}
+          onPress={() => void accept()}
         />
         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
           <OnFlowButton

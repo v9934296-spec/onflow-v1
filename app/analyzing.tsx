@@ -9,11 +9,14 @@ import { ErrorPanel } from "@/ui/components/States";
 import { AsphaltSurface } from "@/ui/components/AsphaltSurface";
 import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { getOwnedRow as getOutbox } from "@/store/upload";
+import { useSessionStore } from "@/store/sessionStore";
+import { recoverClipSession, type RecoveryChoice } from "@/store/recoverClipSession";
+import { useOffline } from "@/ui/hooks/useOffline";
 import { useAuthStore } from "@/store/authStore";
 import { useBillingStore } from "@/store/billingStore";
-import { retryAfterSync, pollJob, retryOutboxRow, runOutboxRow } from "@/store/upload";
+import { useTransfers, applyJobPoll, retryAfterSync, pollJob, retryOutboxRow, runOutboxRow } from "@/store/upload";
 import { queryClient } from "@/store/queryClient";
-import { analyzingFailureKind, analyzingPhase, isTerminal, progressFraction } from "@/domain/outbox";
+import { backoffDue, analyzingFailureKind, analyzingPhase, isTerminal, progressFraction } from "@/domain/outbox";
 import type { AnalysisResult, OutboxRow } from "@/domain/models";
 import { asErrorKind, type ErrorKind } from "@/ui/copy/errors";
 
@@ -22,6 +25,10 @@ export default function AnalyzingScreen() {
   const router = useRouter();
   const userId = useAuthStore((s) => s.userId);
   const isPro = useBillingStore((s) => s.isPro);
+  const offline = useOffline();
+  const activeSession = useSessionStore((s) => s.session);
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryError, setRecoveryError] = useState(false);
   const [paused, setPaused] = useState(false);
   const [missing, setMissing] = useState(false);
   const [row, setRow] = useState<OutboxRow | null>(null);
@@ -54,8 +61,11 @@ export default function AnalyzingScreen() {
         return;
       }
 
-      if (current.state === "failed_permanent" || current.state === "failed_retryable") {
-        return;
+      if (current.state === "failed_permanent") return;
+      if (current.state === "failed_retryable") {
+        if (offline) return;
+        if (backoffDue(current.nextRetryAt)) await runOutboxRow(localId);
+        if (cancelled) return;
       }
 
       if (
@@ -74,30 +84,15 @@ export default function AnalyzingScreen() {
         if (!polled.ok && polled.error.retryAfterSeconds) {
           delay = Math.max(delay, polled.error.retryAfterSeconds * 1000);
         }
+        const settled = await applyJobPoll(current, polled);
+        if (cancelled || useAuthStore.getState().userId !== userId) return;
+        if (!settled) { setMissing(true); return; }
+        setRow(settled);
         if (polled.ok) {
           setJob(polled.data);
-          if (polled.data.status === "completed") {
+          if (polled.data.status === "completed" && settled.state === "ready") {
             queryClient.setQueryData(["result", userId, current.clipId], polled.data);
-            await runOutboxRow(localId);
-            router.replace(`/result?clipId=${current.clipId}&localId=${localId}`);
-            return;
           }
-          if (polled.data.status === "failed") {
-            await runOutboxRow(localId);
-            const failed = await getOutbox(localId);
-            if (failed) setRow(failed);
-            return;
-          }
-        } else if (
-          polled.error.kind !== "offline" &&
-          polled.error.kind !== "rate_limited" &&
-          polled.error.kind !== "server" &&
-          (polled.error.status ?? 0) < 500
-        ) {
-          await runOutboxRow(localId);
-          const failed = await getOutbox(localId);
-          if (failed) setRow(failed);
-          return;
         }
       }
 
@@ -109,7 +104,7 @@ export default function AnalyzingScreen() {
         return;
       }
       if (latest && isTerminal(latest)) return;
-      if (latest?.state === "failed_retryable") return;
+      if (latest?.state === "failed_retryable" && offline) return;
       // Never report a failed review just because Gemini/queue is slow.
 
       const elapsed = Date.now() - started;
@@ -118,19 +113,19 @@ export default function AnalyzingScreen() {
         return;
       }
       delay = Math.max(delay, elapsed > 30_000 ? 5_000 : 2_000);
-      timer = setTimeout(() => void tick(), delay);
+      timer = setTimeout(() => void tick().catch(() => { if (!cancelled) setPaused(true); }), delay);
     };
 
-    void tick();
+    void tick().catch(() => { if (!cancelled) setPaused(true); });
     const app = AppState.addEventListener("change", (next) => {
-      if (next === "active" && timer) { clearTimeout(timer); timer = null; void tick(); }
+      if (next === "active" && timer) { clearTimeout(timer); timer = null; void tick().catch(() => { if (!cancelled) setPaused(true); }); }
     });
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
       app.remove();
     };
-  }, [localId, router, retryNonce, userId]);
+  }, [localId, router, retryNonce, userId, offline]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -141,7 +136,9 @@ export default function AnalyzingScreen() {
   }, [router]);
 
   const phase = analyzingPhase(row?.state ?? "pending", job?.status ?? null);
-  const fraction = row ? progressFraction(row) : null;
+  const transfer = useTransfers((s) => localId ? s[localId] : undefined);
+  const fraction = row && transfer && transfer.owner === userId
+    ? progressFraction({ ...row, bytesUploaded: transfer.sent }) : null;
   const failureKind: ErrorKind = asErrorKind(
     analyzingFailureKind(row?.errorKind ?? null, job?.failureReason ?? null),
   );
@@ -179,6 +176,22 @@ export default function AnalyzingScreen() {
     router.replace("/capture");
   }
 
+  async function recover(choice: RecoveryChoice) {
+    if (!localId || recovering) return;
+    setRecovering(true);
+    setRecoveryError(false);
+    try {
+      const saved = await recoverClipSession(localId, choice);
+      if (!saved) setRecoveryError(true);
+      setJob(null);
+      setRetryNonce((n) => n + 1);
+    } catch {
+      setRecoveryError(true);
+    } finally {
+      setRecovering(false);
+    }
+  }
+
   if (missing || paused) {
     return (
       <ScreenSafeArea style={{ padding: space.xl, gap: space.lg, justifyContent: "center" }}>
@@ -187,6 +200,26 @@ export default function AnalyzingScreen() {
         </Text>
         {!missing ? <Button label="Check again" onPress={() => setRetryNonce((n) => n + 1)} /> : null}
         <Button label="History" variant="secondary" onPress={() => router.replace("/history")} />
+      </ScreenSafeArea>
+    );
+  }
+
+  if (phase === "FAILED" && failureKind === "session_missing" && row && !row.clipId) {
+    return (
+      <ScreenSafeArea style={{ padding: space.xl, gap: space.lg, justifyContent: "center" }}>
+        <ScreenHeader kicker="Session unavailable" title="KEEP YOUR CLIP" />
+        <Text style={{ ...textStyle.body, color: color.textPrimary }}>
+          Choose where this clip belongs. Its original capture time stays the same.
+        </Text>
+        {activeSession && activeSession.id !== row.sessionId && !activeSession.endedAt ? (
+          <Button disabled={recovering} label="Use current session" onPress={() => void recover(activeSession.id)} />
+        ) : null}
+        {row.originalSession ? (
+          <Button disabled={recovering} label="Recreate original session" onPress={() => void recover("restore")} />
+        ) : null}
+        <Button disabled={recovering} label="Keep unassigned" variant="secondary" onPress={() => void recover("unassigned")} />
+        {recoveryError ? <Text accessibilityRole="alert" style={{ ...textStyle.body, color: color.amber }}>Couldn’t save that choice. Try again.</Text> : null}
+        <Button disabled={recovering} label="Decide later" variant="secondary" onPress={() => router.replace("/history")} />
       </ScreenSafeArea>
     );
   }

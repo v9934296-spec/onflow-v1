@@ -26,7 +26,7 @@ from app.services.clip_upload import as_utc, iso_z
 from app.services.job_queue import enqueue_clip_job
 from app.services.trick_registry import normalize_trick_name
 from app.services.video_location import strip_location_file
-from app.services.video_signature import looks_like_video
+from app.services.video_signature import looks_like_video_bytes
 
 logger = structlog.get_logger(__name__)
 
@@ -102,14 +102,13 @@ def _load_owned_clip(db: Session, clip_id: str, user_id: str) -> ClipModel:
 
 async def _verify_upload_object(storage: Any, clip: ClipModel) -> int:
     """Existence, size ceiling, and magic-byte sniff. Deletes rejects. Returns size."""
-    if not await storage.exists(clip.storage_key):
-        raise HTTPException(
-            status_code=404,
-            detail="Upload not found at storage key — confirm the client PUT succeeded.",
-        )
-
-    actual_size = await storage.size(clip.storage_key)
-    if actual_size is None or actual_size <= 0:
+    try:
+        actual_size = await storage.size(clip.storage_key)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="storage_unavailable") from exc
+    if actual_size is None:
+        raise HTTPException(status_code=404, detail="Upload not found at storage key — confirm the client PUT succeeded.")
+    if actual_size <= 0:
         await storage.delete(clip.storage_key)
         raise HTTPException(
             status_code=422,
@@ -125,45 +124,60 @@ async def _verify_upload_object(storage: Any, clip: ClipModel) -> int:
 
     # Reject non-video payloads before charging quota / enqueueing analysis.
     try:
-        local_path = await storage.get_path(clip.storage_key)
+        from app.services.object_storage import S3Storage
+
+        if isinstance(storage, S3Storage):
+            header = await storage.read_header(clip.storage_key)
+        else:
+            with open(await storage.get_path(clip.storage_key), "rb") as source:
+                header = source.read(32)
+        if len(header) < min(actual_size, 32):
+            raise OSError("Incomplete storage response")
     except Exception as exc:
-        await storage.delete(clip.storage_key)
-        raise HTTPException(
-            status_code=422,
-            detail="Uploaded file is empty or unreadable — re-record and upload again.",
-        ) from exc
-    if not looks_like_video(local_path):
+        raise HTTPException(status_code=503, detail="storage_unavailable") from exc
+    if not looks_like_video_bytes(header):
         await storage.delete(clip.storage_key)
         raise HTTPException(
             status_code=422,
             detail="Uploaded file is not a recognized video format — re-record and upload again.",
         )
-    actual_size = await _strip_uploaded_location(storage, clip, local_path, actual_size)
-    return actual_size
+    return await _strip_uploaded_location(storage, clip, actual_size)
 
 
 async def _strip_uploaded_location(
     storage: Any,
     clip: ClipModel,
-    local_path: str,
     actual_size: int,
 ) -> int:
     """Remove GPS atoms after the magic-byte check. Fail open to the original bytes."""
     try:
+        local_path = await storage.get_path(clip.storage_key)
         changed = strip_location_file(local_path)
         if not changed:
             return actual_size
         # Read first: LocalStorage.put truncates the same path it would read.
         payload = Path(local_path).read_bytes()
-        await storage.put(
-            clip.storage_key,
-            BytesIO(payload),
-            clip.content_type or "video/mp4",
-        )
+        try:
+            await storage.put(
+                clip.storage_key,
+                BytesIO(payload),
+                getattr(clip, "content_type", None) or "video/mp4",
+            )
+        except Exception:
+            # S3 get_path caches the local copy. Drop it so a retry re-reads the original.
+            try:
+                Path(local_path).unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         stripped_size = await storage.size(clip.storage_key)
         return stripped_size if stripped_size and stripped_size > 0 else actual_size
     except Exception:
-        logger.warning("clip_location_strip_failed clip_id=%s", clip.id, exc_info=True)
+        logger.warning(
+            "clip_location_strip_failed clip_id=%s",
+            getattr(clip, "id", None),
+            exc_info=True,
+        )
         return actual_size
 
 
@@ -219,6 +233,8 @@ async def complete_v1_clip_upload(
         "v1_skate_session_id": clip.session_id,
         "v1_clip_id": clip.id,
     }
+    if clip.direction:
+        metadata["direction"] = clip.direction
     if clip.stance:
         metadata["stance"] = clip.stance
 

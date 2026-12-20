@@ -6,8 +6,8 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.models import UserModel
-from app.services.apple_auth import AppleAuthError
-from app.services.google_auth import GoogleAuthError
+from app.services.apple_auth import AppleAuthError, AppleAuthUnavailableError
+from app.services.google_auth import GoogleAuthError, GoogleAuthUnavailableError
 
 
 @pytest.fixture
@@ -212,3 +212,48 @@ def test_oauth_links_invite_user_by_email_no_bonus(
             assert row.google_sub == "link-sub-1"
         else:
             assert row.apple_sub == "link-sub-1"
+
+
+@pytest.mark.parametrize("provider", ["google", "apple"])
+def test_oauth_provider_unavailable_returns_503(
+    oauth_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+) -> None:
+    """Cert/JWKS fetch failure is an upstream outage (503), not a bad token (401)."""
+
+    def _unavailable_google(_t: str) -> dict:
+        raise GoogleAuthUnavailableError("certs unreachable")
+
+    def _unavailable_apple(_t: str) -> dict:
+        raise AppleAuthUnavailableError("jwks unreachable")
+
+    if provider == "google":
+        monkeypatch.setattr(
+            "app.routers.oauth_signin.verify_google_id_token", _unavailable_google
+        )
+    else:
+        monkeypatch.setattr(
+            "app.routers.oauth_signin.verify_apple_id_token", _unavailable_apple
+        )
+    r = oauth_client.post(f"/api/v1/auth/{provider}", json={"id_token": "x" * 20})
+    assert r.status_code == 503
+
+
+def test_google_transport_error_becomes_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """verify_oauth2_token fetches Google certs; a TransportError must not escape raw."""
+    from google.auth.exceptions import TransportError
+
+    from app.services import google_auth
+
+    monkeypatch.setenv("ONFLOW_GOOGLE_CLIENT_IDS", "web-id")
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+
+    def _boom(*_a: object, **_kw: object) -> dict:
+        raise TransportError("certs unreachable")
+
+    monkeypatch.setattr(google_auth.id_token, "verify_oauth2_token", _boom)
+    with pytest.raises(GoogleAuthUnavailableError):
+        google_auth.verify_google_id_token("x" * 20)
