@@ -798,6 +798,8 @@ class IdentityRepository:
             user.tokens_invalidated_at = now
             user.google_sub = None
             user.apple_sub = None
+            user.rc_app_user_id = None
+            user.rc_customer_id = None
             user.profile_image_url = None
             user.clip_retention_consent = False
             session.add(user)

@@ -32,6 +32,7 @@ class RevenueCatMutationResult:
     bonus_total: int | None = None
     tier: str | None = None
     stale: bool = False
+    deleted: bool = False
 
 
 def _normalized_candidates(candidate_user_ids: Iterable[str]) -> list[str]:
@@ -245,6 +246,12 @@ def apply_revenuecat_mutation(
             if row is None:
                 session.rollback()
                 return RevenueCatMutationResult(duplicate=False, user_id=None)
+
+            if row.pending_deletion_at is not None:
+                # A delayed event cannot restore a deleted account's billing link.
+                # Acknowledge the delivery so RC does not keep retrying it.
+                session.commit()
+                return RevenueCatMutationResult(duplicate=False, user_id=None, deleted=True)
 
             resulting_tier: str | None = None
             if has_entitlement_mutation:
