@@ -112,3 +112,27 @@ it("drains offline backlogs in batches of at most 100 and handles concurrent rec
   await vi.waitFor(() => expect(store().queue).toHaveLength(0));
   expect(send.mock.calls.map(([rows]) => rows.length)).toEqual([100, 6]);
 });
+
+it.each([true, false])("reflects only acknowledged outcomes after offline sync, accepted=%s", async (accepted) => {
+  const { getOutbox, upsertOutbox } = await import("../outbox");
+  const { mintClipId, mintLocalId, mintUserId } = await import("../../domain/mappers/ids");
+  const call = attempt("clip-local", "session", "2026-10-01T12:00:00Z");
+  await upsertOutbox({
+    schemaVersion: 1, localId: mintLocalId("local"), ownerUserId: mintUserId("u1"),
+    sessionId: call.sessionId, clipId: mintClipId("server"), state: "ready", mediaKind: "recorded",
+    localUri: "file:///original.mp4", mimeType: "video/mp4", durationSeconds: 5, sizeBytes: 100,
+    capturedAt: call.loggedAt, bytesUploaded: 100, attemptCount: 0, nextRetryAt: null,
+    errorKind: null, outcome: accepted ? null : "landed",
+  });
+  await store().record("u1", call);
+  vi.spyOn(api, "syncAttempts").mockResolvedValue({ok: true, data: accepted
+    ? {accepted: [call.id], rejected: []}
+    : {accepted: [], rejected: [{id: call.id, reason: "outcome_immutable"}]}});
+  await store().flush("u1", {force: true});
+  if (!accepted) {
+    expect(store().queue[0]?.state).toBe("dead");
+    store().dismissDead("u1", call.id);
+  }
+  expect(store().queue).toHaveLength(0);
+  expect((await getOutbox("local"))?.outcome).toBe(accepted ? "landed" : null);
+});

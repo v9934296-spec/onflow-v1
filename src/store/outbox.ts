@@ -1,7 +1,7 @@
 import { isTerminal } from "../domain/outbox";
 import { mintLocalId } from "../domain/mappers/ids";
 import type { LocalId } from "../domain/types/ids";
-import type { OutboxRow } from "../domain/models";
+import type { Attempt, OutboxRow } from "../domain/models";
 import { kv, kvKeys } from "./kv";
 
 const SCHEMA_VERSION = 1;
@@ -49,6 +49,33 @@ export async function upsertOutbox(row: OutboxRow): Promise<void> {
   } catch (error) {
     if (previous) rows.set(row.localId, previous);
     else rows.delete(row.localId);
+    throw error;
+  }
+}
+
+/** Mirror an acknowledged attempt, or remove a stale call from an older client.
+ * Write before removing the queue item so a crash can replay the receipt. */
+export function reconcileOutcomes(userId: string, accepted: Attempt[], rejected: Attempt[]) {
+  ensureHydrated();
+  const changed = new Map<string, OutboxRow>();
+  const update = (attempt: Attempt, confirmed: boolean) => {
+    if (!attempt.id.startsWith("clip-")) return;
+    const localId = attempt.id.slice(5);
+    const row = rows.get(localId);
+    if (!row || row.ownerUserId !== userId || row.sealedUntil != null ||
+        row.sessionId !== attempt.sessionId || row.state !== "ready") return;
+    const outcome = confirmed ? attempt.outcome : null;
+    if (row.outcome === outcome) return;
+    changed.set(localId, row);
+    rows.set(localId, { ...row, outcome });
+  };
+  accepted.forEach((attempt) => update(attempt, true));
+  rejected.forEach((attempt) => update(attempt, false));
+  if (!changed.size) return;
+  try {
+    persist();
+  } catch (error) {
+    for (const [id, previous] of changed) rows.set(id, previous);
     throw error;
   }
 }

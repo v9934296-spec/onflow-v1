@@ -23,8 +23,11 @@ export async function recordOutcome(outcome: AttemptOutcome, localId: string, cl
   if (useAuthStore.getState().userId !== owner) return "unavailable";
   const pending = store.getState().queue.find((r) => r.attempt.id === attempt.id);
   if (!synced && (!pending || pending.state === "dead" || pending.attempt.outcome !== outcome)) return "conflict";
+  if (!synced) return "queued";
   const latest = await getOutbox(localId);
+  if (latest?.ownerUserId === owner && latest.clipId === clipId && latest.outcome === outcome &&
+      useAuthStore.getState().userId === owner) return "saved";
   if (latest !== row || useAuthStore.getState().userId !== owner) return "unavailable";
   await upsertOutbox({ ...row, outcome });
-  return synced ? "saved" : "queued";
+  return "saved";
 }

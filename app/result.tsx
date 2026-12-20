@@ -73,6 +73,8 @@ export default function ResultScreen() {
   const [row, setRow] = useState<OutboxRow | null>(null);
   const [localFileExists, setLocalFileExists] = useState<boolean | null>(null);
   const [recorded, setRecorded] = useState(false);
+  const delivery = useSessionAttemptsStore((s) => s.userId === currentUserId
+    ? s.queue.find((entry) => entry.attempt.id === `clip-${localId}`) : undefined);
   const trick = row?.trick;
   const canRecord = !!row?.sessionId && !!trick && row.state === "ready";
   const offline = useOffline();
@@ -84,15 +86,18 @@ export default function ResultScreen() {
     void getOutbox(localId).then((found) => {
       if (cancelled || !found || found.ownerUserId !== currentUserId || found.sealedUntil || found.clipId !== clipId) return;
       setRow(found);
-      if (found.outcome) {
-        setOutcome(found.outcome);
+      if (delivery?.state === "dead") {
+        setOutcome(null);
+        setRecorded(false);
+      } else if (delivery || found.outcome) {
+        setOutcome(delivery?.attempt.outcome ?? found.outcome ?? null);
         setRecorded(true);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [localId, currentUserId, clipId]);
+  }, [localId, currentUserId, clipId, delivery]);
 
 
   useEffect(() => {
@@ -296,9 +301,13 @@ export default function ResultScreen() {
 
         <OnFlowDivider weight="rule" />
 
-        {recorded && outcome ? (
+        {delivery?.state === "dead" ? (
+          <Text accessibilityRole="alert" style={{ ...textStyle.body, color: color.red, padding: space.lg }}>
+            Your call didn’t sync. Open History to retry or drop the unsynced call.
+          </Text>
+        ) : recorded && outcome ? (
           <Text style={{ ...textStyle.body, color: color.textPrimary, padding: space.lg }}>
-            Your call · {outcomeCopy[outcome].label}
+            Your call · {outcomeCopy[outcome].label}{delivery ? " · Pending sync" : ""}
           </Text>
         ) : canRecord ? (
           <>

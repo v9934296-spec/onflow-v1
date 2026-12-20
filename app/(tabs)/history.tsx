@@ -95,6 +95,9 @@ export default function HistoryScreen() {
       ) : (
         rows.map((row) => {
           const href = historyRowHref(row);
+          const delivery = queue.find((entry) => entry.attempt.id === `clip-${row.localId}`);
+          const outcome = delivery?.state === "dead" ? "Outcome not synced"
+            : delivery ? `${delivery.attempt.outcome} · pending sync` : row.outcome;
           return (
             <Pressable
               key={row.localId}
@@ -107,7 +110,7 @@ export default function HistoryScreen() {
             >
               <Text style={{ ...textStyle.mono, color: color.alum }}>{row.state.toUpperCase()}</Text>
               <Text style={{ ...textStyle.body, color: color.textPrimary }}>
-                {[row.trick?.canonicalName, row.trick?.stance, row.outcome, new Date(row.capturedAt).toLocaleDateString(), `${Math.round(row.durationSeconds)}s`]
+                {[row.trick?.canonicalName, row.trick?.stance, row.trick?.direction, outcome, new Date(row.capturedAt).toLocaleDateString(), `${Math.round(row.durationSeconds)}s`]
                   .filter(Boolean)
                   .join(" · ")}
               </Text>
