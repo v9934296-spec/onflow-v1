@@ -53,6 +53,7 @@ async def reap_abandoned_pending_clips(
     for row in rows:
         key = (row.storage_key or "").strip()
         thumb = (row.thumbnail_key or "").strip() if row.thumbnail_key else ""
+        failed = False
         for k in (key, thumb):
             if not k:
                 continue
@@ -60,6 +61,7 @@ async def reap_abandoned_pending_clips(
                 await store.delete(k)
                 deleted_objects += 1
             except Exception:
+                failed = True
                 errors += 1
                 logger.warning(
                     "pending_reaper_storage_delete_failed",
@@ -67,6 +69,9 @@ async def reap_abandoned_pending_clips(
                     key=k,
                     exc_info=True,
                 )
+        if failed:
+            # Keep both keys for an idempotent retry on the next run.
+            continue
         try:
             with Session(get_engine()) as session:
                 m = session.get(ClipModel, row.id)

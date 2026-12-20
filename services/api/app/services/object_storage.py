@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import BinaryIO, Protocol
 
 import structlog
+from botocore.exceptions import ClientError
 
 logger = structlog.get_logger(__name__)
 
@@ -155,28 +156,32 @@ class S3Storage:
             pass
 
     async def exists(self, key: str) -> bool:
-        import asyncio
-
-        def _head():
-            try:
-                self._s3.head_object(Bucket=self._bucket, Key=key)
-                return True
-            except Exception:
-                return False
-
-        return await asyncio.to_thread(_head)
+        return await self.size(key) is not None
 
     async def size(self, key: str) -> int | None:
         import asyncio
 
-        def _head() -> int | None:
-            try:
-                resp = self._s3.head_object(Bucket=self._bucket, Key=key)
-                return int(resp.get("ContentLength", 0))
-            except Exception:
+        try:
+            response = await asyncio.to_thread(self._s3.head_object, Bucket=self._bucket, Key=key)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
                 return None
+            raise
+        return int(response["ContentLength"])
 
-        return await asyncio.to_thread(_head)
+    async def read_header(self, key: str) -> bytes:
+        """Read only the signature. The API must not cache a second copy of the video."""
+        import asyncio
+
+        def read() -> bytes:
+            response = self._s3.get_object(Bucket=self._bucket, Key=key, Range="bytes=0-31")
+            body = response["Body"]
+            try:
+                return body.read(32)
+            finally:
+                body.close()
+
+        return await asyncio.to_thread(read)
 
 
 def build_storage() -> ObjectStorage:
