@@ -9,8 +9,14 @@ vi.mock("../authStore", () => ({ useAuthStore: { getState: () => owner } }));
 
 const rows = new Map<string, OutboxRow>();
 
+const uploadAsync = vi.hoisted(() => vi.fn(async () => ({ status: 200 })));
 vi.mock("expo-file-system", () => ({
-  uploadAsync: vi.fn(async () => ({ status: 200 })),
+  createUploadTask: vi.fn((_url, _path, _options, onProgress) => ({
+    uploadAsync: () => {
+      onProgress({ totalBytesSent: 1000 });
+      return uploadAsync();
+    },
+  })),
   FileSystemSessionType: { FOREGROUND: 1 },
   FileSystemUploadType: { BINARY_CONTENT: 0 },
 }));
@@ -31,7 +37,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../api/endpoints", () => api);
 
-import { retryOutboxRow, runOutboxRow, setOutboxOutcome } from "../upload";
+import { useTransfers, retryOutboxRow, runOutboxRow, setOutboxOutcome } from "../upload";
 
 function row(partial: Partial<OutboxRow>): OutboxRow {
   return {
@@ -205,8 +211,7 @@ describe("upload pipeline (v1 → services/api contract)", () => {
   });
 
   it("resumes a failed PUT with a refreshed signed URL and the original clip id", async () => {
-    const fs = await import("expo-file-system");
-    vi.mocked(fs.uploadAsync)
+    uploadAsync
       .mockResolvedValueOnce({ status: 503 } as never)
       .mockResolvedValueOnce({ status: 200 } as never);
     api.initiateUpload.mockResolvedValue(initiated("clip-retry"));
@@ -262,7 +267,6 @@ describe("upload pipeline (v1 → services/api contract)", () => {
   });
 
   it.each(["logout", "cancel", "purge"])("ignores a late presign after %s", async (event) => {
-    const fs = await import("expo-file-system");
     rows.set("local-1", row({}));
     api.initiateUpload.mockImplementationOnce(async () => {
       if (event === "logout") owner.userId = "someone-else";
@@ -271,7 +275,7 @@ describe("upload pipeline (v1 → services/api contract)", () => {
       return initiated("late");
     });
     expect(await runOutboxRow("local-1")).toBeNull();
-    expect(fs.uploadAsync).not.toHaveBeenCalled();
+    expect(uploadAsync).not.toHaveBeenCalled();
     expect(api.completeUpload).not.toHaveBeenCalled();
     if (event === "purge") expect(rows.size).toBe(0);
     if (event === "cancel") expect(rows.get("local-1")?.state).toBe("cancelled");
@@ -377,4 +381,19 @@ describe("missing session recovery", () => {
     expect(pendingStarts(owner.userId)).toContainEqual({ ...original, id });
     expect(useSessionStore.getState().pendingEnds.some((end) => end.sessionId === id)).toBe(true);
   });
+});
+
+it("shows observed transfer bytes without treating a partial PUT as complete on restart", async () => {
+  rows.set("local-1", row({}));
+  api.initiateUpload.mockResolvedValueOnce(initiated("progress"));
+  const seen: number[] = [];
+  const unsubscribe = useTransfers.subscribe((state) => {
+    if (state["local-1"]) seen.push(state["local-1"].sent);
+  });
+  uploadAsync.mockResolvedValueOnce({ status: 503 });
+  const failed = await runOutboxRow("local-1");
+  unsubscribe();
+  expect(seen).toEqual([1000]);
+  expect(failed?.bytesUploaded).toBe(0);
+  expect(useTransfers.getState()).toEqual({});
 });

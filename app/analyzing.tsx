@@ -14,7 +14,7 @@ import { recoverClipSession, type RecoveryChoice } from "@/store/recoverClipSess
 import { useOffline } from "@/ui/hooks/useOffline";
 import { useAuthStore } from "@/store/authStore";
 import { useBillingStore } from "@/store/billingStore";
-import { applyJobPoll, retryAfterSync, pollJob, retryOutboxRow, runOutboxRow } from "@/store/upload";
+import { useTransfers, applyJobPoll, retryAfterSync, pollJob, retryOutboxRow, runOutboxRow } from "@/store/upload";
 import { queryClient } from "@/store/queryClient";
 import { backoffDue, analyzingFailureKind, analyzingPhase, isTerminal, progressFraction } from "@/domain/outbox";
 import type { AnalysisResult, OutboxRow } from "@/domain/models";
@@ -136,7 +136,9 @@ export default function AnalyzingScreen() {
   }, [router]);
 
   const phase = analyzingPhase(row?.state ?? "pending", job?.status ?? null);
-  const fraction = row ? progressFraction(row) : null;
+  const transfer = useTransfers((s) => localId ? s[localId] : undefined);
+  const fraction = row && transfer && transfer.owner === userId
+    ? progressFraction({ ...row, bytesUploaded: transfer.sent }) : null;
   const failureKind: ErrorKind = asErrorKind(
     analyzingFailureKind(row?.errorKind ?? null, job?.failureReason ?? null),
   );

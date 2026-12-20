@@ -1,3 +1,4 @@
+import { create } from "zustand";
 import * as FileSystem from "expo-file-system";
 import { completeUpload, fetchClipJob, initiateUpload, refreshUpload } from "../api/endpoints";
 import type { ApiError } from "../api/types";
@@ -200,7 +201,7 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
   await persistActive(row);
 
   await assertActive(row);
-  const put = await putFile(initiated.data.upload_url, row.localUri, row.mimeType);
+  const put = await putFile(initiated.data.upload_url, row);
   if (!put.ok) {
     row = withRetry(row, "upload_failed_retryable");
     await persistActive(row);
@@ -235,7 +236,7 @@ async function resumeUpload(existing: OutboxRow): Promise<OutboxRow> {
   let row: OutboxRow = { ...existing, state: "uploading", errorKind: null, bytesUploaded: 0 };
   await persistActive(row);
   await assertActive(row);
-  const put = await putFile(refreshed.data.upload_url, row.localUri, row.mimeType);
+  const put = await putFile(refreshed.data.upload_url, row);
   if (!put.ok) {
     row = withRetry(row, "upload_failed_retryable");
     await persistActive(row);
@@ -359,22 +360,34 @@ function isSignedUploadUrl(url: string): boolean {
   }
 }
 
-async function putFile(
-  url: string,
-  localUri: string,
-  mime: string,
-): Promise<{ ok: boolean }> {
+// Partial bytes are display-only. The persisted zero is what makes a
+// restarted PUT refresh its URL instead of prematurely completing the clip.
+type Transfer = { owner: string; sent: number };
+export const useTransfers = create<Record<string, Transfer>>(() => ({}));
+
+async function putFile(url: string, row: OutboxRow): Promise<{ ok: boolean }> {
   if (!isSignedUploadUrl(url)) return { ok: false };
+  let active = true;
   try {
-    const result = await FileSystem.uploadAsync(url, localUri, {
+    const task = FileSystem.createUploadTask(url, row.localUri, {
       httpMethod: "PUT",
       sessionType: FileSystem.FileSystemSessionType.FOREGROUND,
-      headers: { "Content-Type": mime },
+      headers: { "Content-Type": row.mimeType },
       uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+    }, ({ totalBytesSent }) => {
+      if (!active || useAuthStore.getState().userId !== row.ownerUserId ||
+          !Number.isSafeInteger(totalBytesSent) || totalBytesSent <= 0 || totalBytesSent > row.sizeBytes) return;
+      useTransfers.setState({ [row.localId]: { owner: row.ownerUserId, sent: totalBytesSent } });
     });
-    return { ok: result.status >= 200 && result.status < 300 };
+    const result = await task.uploadAsync();
+    return { ok: !!result && result.status >= 200 && result.status < 300 };
   } catch {
     return { ok: false };
+  } finally {
+    active = false;
+    const remaining = { ...useTransfers.getState() };
+    delete remaining[row.localId];
+    useTransfers.setState(remaining, true);
   }
 }
 
