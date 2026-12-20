@@ -1,5 +1,7 @@
 # OnFlow iOS release candidate
 
+For the subsequent Apple deletion migration and billing checks, follow [Apple rollout](apple-release.md).
+
 **Hold TestFlight distribution until the native build and device gates pass.** This is the local `fix/launch-recovery` branch based on `5954848`. No live migration, deployment, purchase, account deletion or App Store submission took place during verification.
 
 ## What changed since the review

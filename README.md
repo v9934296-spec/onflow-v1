@@ -1,6 +1,6 @@
 # OnFlow
 
-[Release candidate status and deployment checks](docs/launch-recovery.md)
+[Release candidate status and deployment checks](docs/launch-recovery.md) · [Apple configuration and rollout](docs/apple-release.md)
 
 Launch client (`com.onflow.lite`) and FastAPI backend in one tree.
 
