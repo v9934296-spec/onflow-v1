@@ -219,6 +219,15 @@ export async function fetchSessionAttempts(sessionId: string): Promise<ApiResult
   return ok(parsed.data.attempts.map(mapAttempt));
 }
 
+export async function deleteAppleAccount(authorizationCode: string) {
+  const res = await apiRequest<unknown>("/api/v1/account/apple-deletion", {
+    method: "POST", expectedStatus: 202, timeoutMs: 35_000,
+    json: { authorization_code: authorizationCode },
+  });
+  if (!res.ok) return res;
+  return validated(deletionReceiptSchema.safeParse(res.data));
+}
+
 export async function deleteAccount() {
   const res = await apiRequest<unknown>("/api/v1/account", { method: "DELETE", expectedStatus: 202 });
   if (!res.ok) return res;
