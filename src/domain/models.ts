@@ -104,6 +104,8 @@ export interface OutboxRow {
   readonly sealedUntil?: number;
   readonly clipId: ClipId | null;
   readonly sessionId: SessionId | null;
+  /** Preserved across reassignment. Older outbox entries may lack this snapshot. */
+  readonly originalSession?: SkateSession | null;
   readonly state: OutboxState;
   readonly mediaKind: "recorded" | "imported" | "derivative";
   readonly localUri: string;

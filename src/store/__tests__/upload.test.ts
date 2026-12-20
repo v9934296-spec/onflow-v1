@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutboxRow } from "../../domain/models";
-import { mintClipId, mintLocalId, mintTrickId, mintUserId } from "../../domain/mappers/ids";
+import { mintClipId, mintLocalId, mintSessionId, mintTrickId, mintUserId } from "../../domain/mappers/ids";
 
 const inspectVideo = vi.hoisted(() => vi.fn());
 vi.mock("../inspectVideo", () => ({ inspectVideo }));
@@ -331,4 +331,50 @@ it("persists the first completed poll without a second network request", async (
   expect(rows.get(current.localId)?.outcome).toBe("landed");
   owner.userId = "another";
   expect(await applyJobPoll(current, response)).toBeNull();
+});
+
+describe("missing session recovery", () => {
+  const original = { id: mintSessionId("gone"), startedAt: "2026-10-06T11:00:00Z",
+    endedAt: null, spotLabel: "Park", focusTrick: null };
+  const missing = () => row({ originalSession: original, sessionId: original.id,
+    state: "failed_permanent", errorKind: "session_missing" });
+
+  it("stops on a missing session and keeps all original metadata when explicitly unassigned", async () => {
+    const { recoverClipSession } = await import("../recoverClipSession");
+    api.initiateUpload.mockResolvedValueOnce({ ok: false, error: { kind: "client", status: 404 } });
+    rows.set("local-1", row({ originalSession: original, sessionId: original.id }));
+    expect(await runOutboxRow("local-1")).toMatchObject({ state: "failed_permanent", errorKind: "session_missing" });
+    expect(await recoverClipSession("local-1", "unassigned")).toBe(true);
+    expect(rows.get("local-1")).toMatchObject({ state: "pending", originalSession: original, sessionId: null, capturedAt: missing().capturedAt });
+  });
+
+  it("guards against account switches, stale sessions and moving accepted clips", async () => {
+    const { recoverClipSession } = await import("../recoverClipSession");
+    const { useSessionStore } = await import("../sessionStore");
+    const id = mintSessionId("current");
+    useSessionStore.setState({ session: { ...original, id } });
+    rows.set("local-1", missing());
+    owner.userId = "user-2";
+    expect(await recoverClipSession("local-1", "restore")).toBe(false);
+    owner.userId = "user-1";
+    expect(await recoverClipSession("local-1", mintSessionId("stale"))).toBe(false);
+    rows.set("local-1", { ...missing(), clipId: mintClipId("accepted") });
+    expect(await recoverClipSession("local-1", id)).toBe(false);
+    rows.set("local-1", missing());
+    expect(await recoverClipSession("local-1", id)).toBe(true);
+    expect(rows.get("local-1")?.sessionId).toBe(id);
+    useSessionStore.getState().clearInMemory();
+  });
+
+  it("queues one recreated session at the original spot and time even on double tap", async () => {
+    const { recoverClipSession } = await import("../recoverClipSession");
+    const { pendingStarts } = await import("../sessionStarts");
+    const { useSessionStore } = await import("../sessionStore");
+    rows.set("local-1", missing());
+    expect(await Promise.all([recoverClipSession("local-1", "restore"), recoverClipSession("local-1", "restore")])).toEqual([true, false]);
+    const id = rows.get("local-1")?.sessionId;
+    expect(id).not.toBe(original.id);
+    expect(pendingStarts(owner.userId)).toContainEqual({ ...original, id });
+    expect(useSessionStore.getState().pendingEnds.some((end) => end.sessionId === id)).toBe(true);
+  });
 });

@@ -9,6 +9,7 @@ import { Button } from "@/ui/components/Button";
 import { SegmentedSelector } from "@/ui/components/SegmentedSelector";
 import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useAuthStore } from "@/store/authStore";
+import { drainRecoverable } from "@/store/upload";
 import { listOutboxForUser } from "@/store/outbox";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
 import { useSessionStore } from "@/store/sessionStore";
@@ -79,9 +80,15 @@ function OwnedHistory({ owner }: { owner: string }) {
     return () => setFocused(false);
   }, [owner]));
   const local = useQuery({
-    queryKey: ["localHistory", owner], queryFn: () => listOutboxForUser(owner),
+    queryKey: ["localHistory", owner], queryFn: async () => {
+      const rows = await listOutboxForUser(owner);
+      if (focused && !offline && rows.some((row) => !isTerminal(row))) {
+        void drainRecoverable(owner).catch(() => {});
+      }
+      return rows;
+    },
     networkMode: "always", enabled: focused, staleTime: 0,
-    refetchInterval: (query) => query.state.data?.some((row) => !isTerminal(row)) ? 3000 : false,
+    refetchInterval: (query) => focused && !offline && query.state.data?.some((row) => !isTerminal(row)) ? 5000 : false,
   });
   const clips = useInfiniteQuery({
     queryKey: ["clips", owner], initialPageParam: null as string | null,

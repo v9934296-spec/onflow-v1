@@ -178,7 +178,9 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
     direction: row.trick?.direction?.toLowerCase(),
   });
   if (!initiated.ok) {
-    row = applyHttpFailure(row, initiated.error, "upload_failed_retryable");
+    row = row.sessionId && initiated.error.status === 404
+      ? withPermanent(row, "session_missing")
+      : applyHttpFailure(row, initiated.error, "upload_failed_retryable");
     await persistActive(row);
     return row;
   }
