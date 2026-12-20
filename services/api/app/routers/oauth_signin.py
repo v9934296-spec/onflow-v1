@@ -117,21 +117,18 @@ def sign_in_with_apple(request: Request, body: ProviderTokenRequest) -> OAuthSig
         raise HTTPException(status_code=401, detail="Invalid Apple ID token.") from e
 
     sub = info.get("sub")
-    if not sub:
+    if not isinstance(sub, str) or not sub.strip():
         raise HTTPException(status_code=401, detail="Invalid Apple ID token.")
 
     raw_email = info.get("email")
-    email_str = str(raw_email).strip() if raw_email else ""
-    email_opt = email_str if email_str and "@" in email_str else None
-
-    email_verified = True
-    if "email_verified" in info:
-        email_verified = bool(info.get("email_verified"))
-    if email_opt and "email_verified" in info and not email_verified:
-        raise HTTPException(
-            status_code=403,
-            detail="Apple email is not verified.",
-        )
+    email_str = raw_email.strip() if isinstance(raw_email, str) else ""
+    email_opt = email_str if "@" in email_str else None
+    # Apple sends both JSON booleans and string booleans. Only an affirmative
+    # claim can be used to link an existing account by email.
+    claim = info.get("email_verified")
+    email_verified = claim is True or claim == "true"
+    if email_opt and not email_verified:
+        raise HTTPException(status_code=403, detail="Apple email is not verified.")
 
     db: IdentityRepository = request.app.state.db
     try:

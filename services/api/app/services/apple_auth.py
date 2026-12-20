@@ -55,7 +55,7 @@ def verify_apple_id_token(token: str) -> dict:
         raise AppleAuthError(str(e)) from e
 
     kid = hdr.get("kid")
-    if not kid:
+    if not isinstance(kid, str) or not kid or hdr.get("alg") != "RS256":
         raise AppleAuthError("missing kid")
 
     jwks = _get_apple_jwks()
@@ -75,9 +75,9 @@ def verify_apple_id_token(token: str) -> dict:
             algorithms=["RS256"],
             audience=audience,
             issuer=_APPLE_ISSUER,
-            options={"verify_exp": True},
+            options={"require": ["exp", "iat", "iss", "aud", "sub"]},
         )
-    except PyJWTError as e:
-        raise AppleAuthError(str(e)) from e
+    except (PyJWTError, ValueError, TypeError, KeyError) as e:
+        raise AppleAuthError("Invalid Apple ID token") from e
 
     return payload

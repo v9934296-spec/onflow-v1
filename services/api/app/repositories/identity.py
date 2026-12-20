@@ -282,6 +282,8 @@ class IdentityRepository:
                 ).first()
 
             if row:
+                if provider == "apple" and row.apple_sub and row.apple_sub != sub:
+                    raise ValueError("Apple account does not match the existing sign-in.")
                 if provider == "google":
                     row.google_sub = sub
                 else:
