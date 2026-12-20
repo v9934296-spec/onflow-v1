@@ -179,3 +179,15 @@ export const uploadReceiptSchema = z.object({
   user_id: z.string().min(1),
   upload_status: z.string().min(1),
 });
+
+export const activitySchema = z.object({
+  user_id: z.string().min(1),
+  email: z.string(),
+  tier: z.string().min(1),
+  sessions: z.number().int().nonnegative(),
+  attempts: z.number().int().nonnegative(),
+  landed: z.number().int().nonnegative(),
+  clip_retention_consent: z.boolean(),
+}).refine((data) => data.landed <= data.attempts);
+
+export const retentionOffSchema = z.object({ clip_retention_consent: z.literal(false) });

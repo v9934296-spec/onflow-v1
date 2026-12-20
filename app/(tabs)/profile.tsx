@@ -7,10 +7,11 @@ import { useBillingStore } from "@/store/billingStore";
 import { TextField } from "@/ui/components/Form";
 import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useAuthStore } from "@/store/authStore";
-import { useRouter } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useFocusEffect, useRouter } from "expo-router";
 import { listOutboxForUser, RETENTION_DAYS } from "@/store/outbox";
-import { requestAccountDeletion, requestAccountExport } from "@/store/accountActions";
-import { useRef, useState } from "react";
+import { loadActivity, stopClipRetention, requestAccountDeletion, requestAccountExport } from "@/store/accountActions";
+import { useCallback, useRef, useState } from "react";
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -24,6 +25,37 @@ export default function ProfileScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [focused, setFocused] = useState(false);
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => setFocused(false);
+  }, []));
+  const client = useQueryClient();
+  const activityKey = ["accountActivity", userId];
+  const activity = useQuery({
+    queryKey: activityKey, queryFn: () => loadActivity(userId ?? ""),
+    enabled: focused && !!userId && !offline, staleTime: 0,
+  });
+  const profile = activity.data?.user_id === userId ? activity.data : undefined;
+
+  async function optOut() {
+    if (!userId || offline || busy || !profile?.clip_retention_consent) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await client.cancelQueries({ queryKey: activityKey });
+      if (await stopClipRetention(userId)) {
+        client.setQueryData(activityKey, { ...profile, clip_retention_consent: false });
+      } else {
+        setError("Couldn’t confirm the change. Check your connection and try again.");
+      }
+    } catch {
+      setError("Couldn’t confirm the change. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function confirmSignOut() {
     if (!userId || busy) return;
@@ -92,6 +124,30 @@ export default function ProfileScreen() {
         contentContainerStyle={{ padding: space.xl, gap: space.lg }}
       >
         <ScreenHeader kicker="Account" title="PROFILE" />
+        {profile ? (
+          <View style={{ gap: space.md }}>
+            <Text selectable style={{ ...textStyle.body, color: color.textPrimary }}>
+              {profile.email || "Apple account"} · {profile.tier.toUpperCase()}
+            </Text>
+            <View style={{ flexDirection: "row", gap: space.sm }}>
+              {([["Sessions", profile.sessions], ["Attempts", profile.attempts], ["Landed", profile.landed]] as const)
+                .map(([label, value]) => (
+                  <View key={label} accessible accessibilityLabel={label + " " + value} style={{ flex: 1, gap: space.xs }}>
+                    <Text style={{ ...textStyle.h1, color: color.textPrimary }}>{value}</Text>
+                    <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>{label}</Text>
+                  </View>
+                ))}
+            </View>
+            <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
+              {offline || activity.isError ? "Last synced counts" : "Synced sessions and your manual calls"}
+            </Text>
+          </View>
+        ) : (
+          <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
+            {offline ? "Connect to load account statistics." : activity.isError ? "Account statistics unavailable." : "Loading account…"}
+          </Text>
+        )}
+        {activity.isError && !offline && <Button label="Retry account sync" variant="secondary" onPress={() => void activity.refetch()} />}
         <Button label="Personalization" disabled={busy} variant="secondary" onPress={() => router.push("/personalization")} />
         <Button label="Session history" disabled={busy} variant="secondary" onPress={() => router.push("/history")} />
         <Button
@@ -99,6 +155,16 @@ export default function ProfileScreen() {
           disabled={busy}
           onPress={() => router.push("/paywall")}
         />
+        {profile && <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
+          {offline || activity.isError ? "Last synced preference · " : ""}Clip retention for model training is {profile.clip_retention_consent ? "on" : "off"}.
+        </Text>}
+        {profile?.clip_retention_consent && (
+          <Button label="Stop retaining future clips" variant="secondary" disabled={busy || offline}
+            onPress={() => Alert.alert("Stop retaining future clips?", "Previously retained clips will remain. Contact support to request their removal.", [
+              { text: "Cancel", style: "cancel" },
+              { text: "Turn off", onPress: () => void optOut() },
+            ])} />
+        )}
         <LegalLinks includeDeletion />
         {offline ? (
           <Text accessibilityRole="alert" style={{ ...textStyle.bodySm, color: color.amber }}>

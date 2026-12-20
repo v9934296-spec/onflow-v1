@@ -1,6 +1,8 @@
 import { apiRequest } from "./client";
 import {
   accountMeSchema,
+  activitySchema,
+  retentionOffSchema,
   deletionReceiptSchema,
   accountExportSchema,
   appleAuthSchema,
@@ -261,4 +263,18 @@ export async function fetchSessionHistory(cursor: string | null = null) {
     ...mapSession(row), clips: row.clip_count, attempts: row.attempt_count, tricks: row.tricks_attempted,
   }));
   return ok({ items, cursor: parsed.data.next_cursor ?? null });
+}
+
+export async function fetchActivity() {
+  const res = await apiRequest<unknown>("/api/v1/account/activity");
+  if (!res.ok) return res;
+  return validated(activitySchema.safeParse(res.data));
+}
+
+export async function disableClipRetention() {
+  const res = await apiRequest<unknown>("/api/v1/auth/clip-retention", {
+    method: "POST", json: { consent: false },
+  });
+  if (!res.ok) return res;
+  return validated(retentionOffSchema.safeParse(res.data));
 }
