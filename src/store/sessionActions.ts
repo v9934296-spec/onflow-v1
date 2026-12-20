@@ -85,21 +85,21 @@ export async function closeSession() {
   store.setSession(null);
   store.setTrick(null);
   const res = await endSessionApi(session.id, endedAt);
-  if (useAuthStore.getState().userId !== owner || useSessionStore.getState().pendingEnd?.sessionId !== session.id) return;
-  if (res.ok || !isTransient(res.error.kind)) {
-    useSessionStore.getState().setPendingEnd(null);
+  if (useAuthStore.getState().userId === owner && (res.ok || res.error.status === 404)) {
+    store.acknowledgeEnd(session.id);
   }
   return res;
 }
 
-/** Foreground retry for an end the server never confirmed. `endSession` keeps an earlier server end time. */
 export async function retryPendingSessionEnd(): Promise<void> {
   const owner = useAuthStore.getState().userId;
-  const pending = useSessionStore.getState().pendingEnd;
-  if (!pending) return;
-  const res = await endSessionApi(pending.sessionId, pending.endedAt);
-  if (useAuthStore.getState().userId !== owner || useSessionStore.getState().pendingEnd?.sessionId !== pending.sessionId) return;
-  if (res.ok || !isTransient(res.error.kind)) {
-    useSessionStore.getState().setPendingEnd(null);
+  if (!owner) return;
+  for (const pending of useSessionStore.getState().pendingEnds) {
+    if (useAuthStore.getState().userId !== owner) return;
+    const res = await endSessionApi(pending.sessionId, pending.endedAt);
+    if (useAuthStore.getState().userId !== owner) return;
+    if (res.ok || res.error.status === 404) {
+      useSessionStore.getState().acknowledgeEnd(pending.sessionId);
+    }
   }
 }

@@ -85,3 +85,27 @@ it("coalesces session taps and ignores a creation response after account switch"
   expect(useSessionStore.getState().session).toBeNull();
   create.mockRestore();
 });
+
+it("migrates a legacy session end and drains multiple closes independently after restart", async () => {
+  const api = await import("../../api/endpoints");
+  const { closeSession, retryPendingSessionEnd } = await import("../sessionActions");
+  const end = vi.spyOn(api, "endSession").mockResolvedValue({ok:false, error:{kind:"offline"}});
+  const legacy = {sessionId:"old", endedAt:"2026-10-01T12:00:00Z"};
+  kv.set(kvUserKeys.pendingSessionEnd("alpha"), JSON.stringify(legacy));
+  for (const id of ["A","B"]) {
+    useSessionStore.getState().setSession({...alphaSession,id:mintSessionId(id)});
+    await closeSession();
+  }
+  useSessionStore.getState().clearInMemory();
+  useSessionStore.getState().hydrateFromKv();
+  expect(useSessionStore.getState().pendingEnds.map((item) => item.sessionId)).toEqual(["old","A","B"]);
+  end.mockResolvedValueOnce({ok:true,data:alphaSession})
+    .mockResolvedValueOnce({ok:false,error:{kind:"server"}})
+    .mockResolvedValueOnce({ok:true,data:alphaSession});
+  await retryPendingSessionEnd();
+  expect(useSessionStore.getState().pendingEnds.map((item) => item.sessionId)).toEqual(["A"]);
+  end.mockResolvedValue({ok:true,data:alphaSession});
+  await retryPendingSessionEnd();
+  expect(kv.get(kvUserKeys.pendingSessionEnd("alpha"))).toBeNull();
+  end.mockRestore();
+});
