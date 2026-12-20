@@ -193,6 +193,8 @@ async def complete_v1_clip_upload(
         "v1_skate_session_id": clip.session_id,
         "v1_clip_id": clip.id,
     }
+    if clip.direction:
+        metadata["direction"] = clip.direction
     if clip.stance:
         metadata["stance"] = clip.stance
 

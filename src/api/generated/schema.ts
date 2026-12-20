@@ -1143,6 +1143,10 @@ export interface components {
         };
         /** ClipHistoryItem */
         ClipHistoryItem: {
+            /** Direction */
+            direction?: string | null;
+            /** Captured At */
+            captured_at?: string | null;
             /** Id */
             id: string;
             /** Session Id */
@@ -1160,11 +1164,15 @@ export interface components {
         };
         /** ClipHistoryList */
         ClipHistoryList: {
+            /** Next Cursor */
+            next_cursor?: string | null;
             /** Clips */
             clips?: components["schemas"]["ClipHistoryItem"][];
         };
         /** ClipInitiateUploadRequest */
         ClipInitiateUploadRequest: {
+            /** Direction */
+            direction?: ("frontside" | "backside") | null;
             /** Session Id */
             session_id?: string | null;
             /** Duration Seconds */
@@ -1740,6 +1748,8 @@ export interface components {
         };
         /** SessionCreate */
         SessionCreate: {
+            /** Client Session Id */
+            client_session_id?: string | null;
             /** Spot Label */
             spot_label?: string | null;
             /** Focus Trick */
@@ -2772,6 +2782,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;

@@ -68,21 +68,30 @@ def list_my_clips(
     user_id: str = Depends(get_current_user),
     db: Session = Depends(get_db),
     limit: int = Query(default=50, ge=1, le=100),
+    cursor: str | None = Query(default=None, max_length=128),
 ) -> ClipHistoryList:
     """Recent account-owned clips, including after reinstall; no storage keys leaked."""
-    clips = db.exec(
-        select(ClipModel)
-        .where(ClipModel.user_id == user_id, ClipModel.deleted_at.is_(None))
-        .order_by(ClipModel.created_at.desc())
-        .limit(limit)
-    ).all()
+    stmt = select(ClipModel).where(ClipModel.user_id == user_id, ClipModel.deleted_at.is_(None))
+    if cursor:
+        anchor = db.get(ClipModel, cursor)
+        if anchor is None or anchor.user_id != user_id:
+            raise HTTPException(status_code=400, detail="invalid_cursor")
+        stmt = stmt.where(
+            (ClipModel.created_at < anchor.created_at)
+            | ((ClipModel.created_at == anchor.created_at) & (ClipModel.id < anchor.id))
+        )
+    page = db.exec(stmt.order_by(ClipModel.created_at.desc(), ClipModel.id.desc()).limit(limit + 1)).all()
+    clips = page[:limit]
     return ClipHistoryList(
+        next_cursor=clips[-1].id if len(page) > limit else None,
         clips=[
             ClipHistoryItem(
                 id=clip.id,
                 session_id=clip.session_id,
                 trick_id=clip.trick_id,
                 stance=clip.stance,
+                direction=clip.direction,
+                captured_at=iso_z(clip.captured_at) if clip.captured_at else None,
                 upload_status=clip.upload_status,
                 duration_seconds=clip.duration_seconds,
                 created_at=iso_z(clip.created_at),
@@ -129,6 +138,7 @@ def initiate_clip_upload(
         session_id=validated_session_id,
         trick_id=body.client_hint_trick_id,
         stance=body.stance,
+        direction=body.direction,
         storage_key=storage_key,
         storage_url="",
         duration_seconds=body.duration_seconds,
