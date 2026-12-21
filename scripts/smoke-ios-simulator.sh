@@ -6,6 +6,7 @@ output="${2:?Pass a directory for screenshots}"
 mkdir -p "$output"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 test "$bundle" = com.onflow.lite
+codesign --verify "$app"
 xcrun swiftc scripts/check-sign-in.swift -o "$RUNNER_TEMP/check-sign-in"
 device=$(xcrun simctl list devices available --json | python3 -c '
 import json, sys
@@ -29,6 +30,9 @@ check_launch() {
       return 0
     fi
   done
+  if xcrun simctl spawn "$device" log show --last 5m --style compact --predicate 'process == "OnFlow" OR process == "securityd"' 2>/dev/null | grep -Ei '34018|missing.*entitlement' >/dev/null; then
+    echo "::warning::Simulator reported a missing entitlement. Check the app identity and Keychain access."
+  fi
   echo "::error::Could not confirm Apple sign-in on the $1 launch"
   return 1
 }

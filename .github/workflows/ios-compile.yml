@@ -42,9 +42,11 @@ jobs:
         env:
           CONFIGURATION: ${{ inputs.smoke && 'Release' || 'Debug' }}
         run: |
+          # Simulator-only ad hoc signing supplies the app identity Keychain requires.
+          # No Apple Developer signing identity or provisioning profile is used.
           xcodebuild -workspace OnFlow.xcworkspace -scheme OnFlow \
             -configuration "$CONFIGURATION" -derivedDataPath "$RUNNER_TEMP/onflow-build" -destination 'generic/platform=iOS Simulator' \
-            -quiet ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+            -quiet ARCHS=arm64 CODE_SIGN_IDENTITY="-" build
       - name: Check fresh launch and large-text relaunch
         if: inputs.smoke
         run: |

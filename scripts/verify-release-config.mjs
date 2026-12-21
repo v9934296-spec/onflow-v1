@@ -13,7 +13,8 @@ if (app.ios?.bundleIdentifier !== "com.onflow.lite") fail("iOS must use the exis
 if (!app.ios?.usesAppleSignIn || !app.plugins?.some((p) =>
   (typeof p === "string" ? p : p[0]) === "expo-apple-authentication"
 )) fail("Enable Sign in with Apple and the Expo Apple authentication plugin.");
-if (app.extra?.eas?.projectId !== "3c8b5334-82f7-4286-ab87-2eb940a9037b") {
+if (app.extra?.eas?.projectId !== "9c235fcf-129c-4055-9d57-16db181688e2" ||
+    app.owner !== "death2alionking" || app.slug !== "onflowv1") {
   fail("Verify the EAS project against the existing OnFlow app.");
 }
 if (eas.cli?.appVersionSource !== "remote" || !eas.build?.production?.autoIncrement) {
