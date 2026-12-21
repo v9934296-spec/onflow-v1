@@ -23,7 +23,7 @@ Run `npm ci`, install `services/api/requirements.txt` into `services/api/.venv` 
 
 The isolated PostgreSQL check applied Alembic through head twice. A local Redis instance received two replay requests for the same stalled clip and queued a single job. A real ARQ worker then processed a separate synthetic account deletion using local file storage. The file, job and durable cleanup row were removed. Live object storage, Apple, RevenueCat and Gemini were outside that exercise.
 
-Expo generated the iOS project and located `OnflowVideoModule`. Prebuild warned that the configured native background color needs `expo-system-ui`. The manual [iOS native compile workflow](../.github/workflows/ios-compile.yml) checks the pod and builds the simulator target on macOS. It has not run here. The new module requires a rebuilt binary.
+Expo generated the iOS project and located `OnflowVideoModule`. Prebuild warned that the configured native background color needs `expo-system-ui`. The manual [iOS native compile workflow](../.github/workflows/ios-compile.yml) checks the pod and builds the simulator target on macOS. Enable the optional sign-in smoke test to capture both launch screens. The native module requires a rebuilt binary.
 
 ## Rollout after approval
 
@@ -34,4 +34,6 @@ Expo generated the iOS project and located `OnflowVideoModule`. Prebuild warned 
 5. On a physical iPhone, run [EXP-001](exp-001-compression.md), [device verification](physical-device-release-gate.md) and the [launch checklist](launch-qa-checklist.md). Include portrait and landscape footage, audio, GPS metadata inspection, force quit, weak cellular, Apple sign-in and revocation, purchase, restore, account switching and VoiceOver. Validate analysis quality with independently labeled clips.
 6. Reconcile privacy policy wording, retention behavior and App Store disclosures. Verify legacy subscriber access and select the exact tested build for release.
 
-Unresolved product limits include recovery UI for incompatible stored queue formats and complete offline access to previously fetched results after a cold start. Imported clips fall back to the phone's recorded import time when the source creation date is unavailable.
+After a cold start, History can show the first saved page of up to 50 clips and 50 sessions, up to 20 completed reviews and up to 10 opened session recaps. Each cache is capped at 512,000 serialized characters. Sign-out and deletion clear these snapshots. Temporary media links stay in memory. Offline playback depends on a local file. The upload and attempt queues have separate recovery rules.
+
+The app preserves incompatible queue data for recovery. A dedicated recovery screen remains outstanding. Imported clips fall back to the phone's recorded import time when the source creation date is unavailable.

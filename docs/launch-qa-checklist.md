@@ -4,6 +4,10 @@ Physical-device work. Do not mark GO until every checkbox is actually run on an 
 
 ## Device matrix (spec 13)
 
+- [ ] Cancel Apple sign-in, then retry. Repeated taps during a prompt open only one request.
+- [ ] Force quit after ending a session offline. On restart it stays closed and syncs once after reconnection.
+- [ ] Open a completed review and session recap, disconnect and relaunch. Both show saved feedback. Reconnect and confirm the live data refreshes.
+- [ ] Sign out, restart, then sign in to a different test account. The first account’s cached reviews and recaps stay private.
 - [ ] Termination during upload recovers the outbox
 - [ ] Termination during analysis reconciles on foreground
 - [ ] Double-tap analyze / save produces one resource

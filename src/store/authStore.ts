@@ -6,13 +6,6 @@ import { restoreAccountMedia, sealAccountMedia } from "./outbox";
 import { queryClient } from "./queryClient";
 import { kv, kvKeys } from "./kv";
 
-function bindAccount(userId: string) {
-  setTokenProvider(async () => {
-    const session = await loadSession();
-    return session?.userId === userId ? session.token : null;
-  });
-}
-
 interface AuthSlice {
   phase: "loading" | "signed_out" | "signed_in";
   userId: string | null;
@@ -38,13 +31,31 @@ export const useAuthStore = create<AuthSlice>((set, get) => {
     queryClient.clear();
   }
 
+  function bindAccount(userId: string, ticket: number) {
+    setTokenProvider(async () => {
+      try {
+        const session = await loadSession();
+        if (session?.userId === userId) return session.token;
+      } catch {
+        // Keychain can become inaccessible while the app is running.
+      }
+      // Changing the provider cancels this request before any network call.
+      // Never let a late failure lock a different signed-in account.
+      if (ticket === generation) {
+        ++generation;
+        lock("startup");
+      }
+      return null;
+    });
+  }
+
   async function activate(owner: string, ticket: number) {
     await restoreAccountMedia(owner, Date.now(), () => ticket === generation);
     const { useSessionStore } = await import("./sessionStore");
     if (ticket !== generation) return false;
     // Restore all owner-scoped state before allowing protected screens to mount.
     useSessionStore.getState().hydrateFromKv(owner);
-    bindAccount(owner);
+    bindAccount(owner, ticket);
     set({ phase: "signed_in", userId: owner, recovery: null });
     return true;
   }
@@ -86,7 +97,7 @@ export const useAuthStore = create<AuthSlice>((set, get) => {
         const revoked = await appleCredentialRevoked();
         if (ticket !== generation) return;
         if (!revoked) {
-          bindAccount(session.userId);
+          bindAccount(session.userId, ticket);
           const me = await fetchMe();
           if (ticket !== generation) return;
           // Preserve offline use. A rejected or mismatched identity must be sealed.

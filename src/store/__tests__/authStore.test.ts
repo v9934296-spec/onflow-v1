@@ -203,3 +203,48 @@ it("finishes an interrupted sign-out across a cold start before reading Keychain
   expect(fresh.kv.get(kvKeys.pendingSignOut)).toBeNull();
   expect(next.getState()).toMatchObject({ phase: "signed_out", userId: null, recovery: null });
 });
+
+it("locks and cancels a protected request when Keychain becomes unavailable mid-session", async () => {
+  const { useAuthStore: store } = await import("../authStore");
+  const { apiRequest } = await import("../../api/client");
+  signInWithApple.mockResolvedValueOnce({ ok: true, data: { user_id: "one", token: "fixture" } });
+  expect(await store.getState().completeApple("one")).toBe(true);
+  loadSession.mockRejectedValueOnce(new Error("locked"));
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.onflow.test");
+  try {
+    expect(await apiRequest("/api/v1/account/me")).toMatchObject({ ok: false, error: { kind: "cancelled" } });
+    expect(send).not.toHaveBeenCalled();
+    expect(clearSession).not.toHaveBeenCalled();
+    expect(store.getState()).toMatchObject({ phase: "loading", recovery: "startup", userId: null });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+it("ignores a delayed Keychain failure belonging to the previous sign-in", async () => {
+  const { useAuthStore: store } = await import("../authStore");
+  const { apiRequest } = await import("../../api/client");
+  signInWithApple.mockResolvedValueOnce({ ok: true, data: { user_id: "one", token: "first" } })
+    .mockResolvedValueOnce({ ok: true, data: { user_id: "two", token: "second" } });
+  expect(await store.getState().completeApple("one")).toBe(true);
+  let rejectRead!: (error: Error) => void;
+  loadSession.mockReturnValueOnce(new Promise((_, reject) => { rejectRead = reject; }));
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.onflow.test");
+  try {
+    const request = apiRequest("/api/v1/account/me");
+    await store.getState().signOut();
+    expect(await store.getState().completeApple("two")).toBe(true);
+    rejectRead(new Error("locked"));
+    expect(await request).toMatchObject({ ok: false, error: { kind: "cancelled" } });
+    expect(send).not.toHaveBeenCalled();
+    expect(store.getState()).toMatchObject({ phase: "signed_in", recovery: null, userId: "two" });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});

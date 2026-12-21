@@ -1,6 +1,16 @@
 # Apple sign-in, account deletion and subscription rollout
 
-Keep the existing iOS bundle `com.onflow.lite`. The EAS project, App Store app and RevenueCat iOS app must refer to this bundle. Run `npm run verify:all` locally and the [unsigned simulator build](../.github/workflows/ios-compile.yml) on the intended release branch. An unsigned build checks compilation only.
+Use Expo project `@death2alionking/onflowv1` and iOS bundle `com.onflow.lite`. Verify the bundle against App Store Connect and RevenueCat before release. Run `npm run verify:all` locally.
+
+## Simulator verification
+
+In [iOS native compile](../.github/workflows/ios-compile.yml), select the intended branch and enable the sign-in smoke test. The same workflow can be started from that branch with the GitHub CLI.
+
+```sh
+gh workflow run ios-compile.yml --ref "$(git branch --show-current)" -f smoke=true
+```
+
+The default run compiles Debug. The smoke test compiles Release with local simulator signing for Keychain access, then checks a fresh launch and a relaunch with larger text. Inspect both screenshots in the `onflow-sign-in` artifact within three days. Confirm the native button and account notice are visible without clipping. The workflow stays signed out. Apple authentication, StoreKit and production signing still need separate checks.
 
 ## Which credentials go where
 
