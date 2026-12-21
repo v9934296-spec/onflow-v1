@@ -19,6 +19,7 @@ from app.models import (
     FeedEventModel,
     LineAttemptModel,
     MilestoneModel,
+    PendingAppleRevocation,
     PendingMediaCleanup,
     RcWebhookDedupModel,
     SessionAttemptModel,
@@ -282,6 +283,8 @@ class IdentityRepository:
                 ).first()
 
             if row:
+                if provider == "apple" and row.apple_sub and row.apple_sub != sub:
+                    raise ValueError("Apple account does not match the existing sign-in.")
                 if provider == "google":
                     row.google_sub = sub
                 else:
@@ -739,13 +742,20 @@ class IdentityRepository:
                 )
             return out
 
-    def request_account_deletion(self, user_id: str) -> list[str] | None:
+    def request_account_deletion(
+        self, user_id: str, *, apple_revocation: tuple[str, str] | None = None,
+    ) -> list[str] | None:
         """Revoke access, purge records and save all storage keys in one commit."""
         now = _utcnow()
         with self._sf() as session:
             user = session.exec(select(UserModel).where(UserModel.id == user_id).with_for_update()).first()
             if user is None or user.pending_deletion_at is not None:
                 return None
+            if apple_revocation is not None:
+                expected_subject, ciphertext = apple_revocation
+                if not user.apple_sub or user.apple_sub != expected_subject:
+                    raise ValueError("apple_account_changed")
+                session.add(PendingAppleRevocation(encrypted_token=ciphertext))
             keys: set[str] = set()
             for token in session.exec(select(SessionModel).where(SessionModel.user_id == user_id)):
                 session.delete(token)
@@ -788,6 +798,8 @@ class IdentityRepository:
             user.tokens_invalidated_at = now
             user.google_sub = None
             user.apple_sub = None
+            user.rc_app_user_id = None
+            user.rc_customer_id = None
             user.profile_image_url = None
             user.clip_retention_consent = False
             session.add(user)

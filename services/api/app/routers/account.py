@@ -12,7 +12,7 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import and_, case
 from sqlmodel import Session, func, select
 from starlette.responses import JSONResponse, Response
@@ -25,6 +25,7 @@ from app.core.rate_limit import (
     enforce_delete_account_rate_limit,
     export_limit_per_hour,
     limiter,
+    oauth_limit_per_minute,
     signed_in_user_key,
 )
 from app.core.tiers import normalize_tier, tier_has_unlimited_analyses
@@ -32,6 +33,8 @@ from app.models import SessionAttemptModel, SkateSessionModel, UserModel, get_an
 from app.routers.consent import consent_status_from_user
 from app.schemas.consent import ConsentStatus
 from app.schemas.skater_profile import SkaterProfileOut, SkaterProfilePatchRequest
+from app.services.apple_auth import AppleAuthError, AppleAuthUnavailableError
+from app.services.apple_revocation import AppleConfigurationError, prepare_revocation
 from app.services.deletion_queue import enqueue_hard_delete
 from app.services.skater_profile import to_out, validate_patch
 
@@ -215,6 +218,37 @@ def patch_skater_profile(
     return to_out(row)
 
 
+class AppleDeletionRequest(BaseModel):
+    authorization_code: SecretStr
+
+
+@router.post("/apple-deletion", status_code=202)
+@limiter.limit(oauth_limit_per_minute, key_func=signed_in_user_key)
+async def delete_apple_account(
+    request: Request,
+    body: AppleDeletionRequest,
+    user_id: str = Depends(get_current_user),
+) -> Response:
+    """Delete only after Apple confirms the signed-in account's identity."""
+    user = request.app.state.db.get_user(user_id)
+    if user is None or user.pending_deletion_at is not None:
+        return _account_deletion_queued_response()
+    if not user.apple_sub:
+        raise HTTPException(status_code=403, detail="apple_account_mismatch")
+    code = body.authorization_code.get_secret_value().strip()
+    if not code or len(code) > 4096:
+        raise HTTPException(status_code=422, detail="apple_authorization_invalid")
+    try:
+        encrypted = await prepare_revocation(code, user.apple_sub)
+    except AppleConfigurationError:
+        raise HTTPException(status_code=503, detail="apple_revocation_unconfigured") from None
+    except AppleAuthError:
+        raise HTTPException(status_code=403, detail="apple_authorization_invalid") from None
+    except AppleAuthUnavailableError:
+        raise HTTPException(status_code=503, detail="apple_revocation_unavailable") from None
+    return await _queue_deletion(request, user_id, apple_revocation=(user.apple_sub, encrypted))
+
+
 @router.delete("", status_code=202)
 async def delete_my_account(
     request: Request,
@@ -226,8 +260,18 @@ async def delete_my_account(
         return _account_deletion_queued_response()
     if u.pending_deletion_at is not None:
         return _account_deletion_queued_response()
+    return await _queue_deletion(request, user_id)
+
+
+async def _queue_deletion(
+    request: Request, user_id: str, *, apple_revocation: tuple[str, str] | None = None,
+) -> Response:
     enforce_delete_account_rate_limit(user_id)
-    keys = db.request_account_deletion(user_id)
+    db = request.app.state.db
+    try:
+        keys = db.request_account_deletion(user_id, apple_revocation=apple_revocation)
+    except ValueError:
+        raise HTTPException(status_code=409, detail="account_changed") from None
     if keys is not None:
         try:
             await enqueue_hard_delete(user_id, datetime.now(timezone.utc), extra_storage_keys=keys)

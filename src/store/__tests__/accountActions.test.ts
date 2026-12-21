@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setTokenProvider } from "../../api/client";
-import { requestAccountDeletion, requestAccountExport, loadActivity, stopClipRetention } from "../accountActions";
+import { requestAppleDeletion, requestAccountDeletion, requestAccountExport, loadActivity, stopClipRetention } from "../accountActions";
 
 const auth = vi.hoisted(() => ({ userId: "owner", signOut: vi.fn() }));
 const purge = vi.hoisted(() => vi.fn());
@@ -64,4 +64,45 @@ it("only reports a confirmed retention opt-out for the active account", async ()
     expect.objectContaining({ method: "POST", body: '{"consent":false}' }));
   send.mockImplementationOnce(async () => Response.json({ clip_retention_consent: true }));
   expect(await stopClipRetention("owner")).toBe(false);
+});
+
+const promptApple = vi.hoisted(() => vi.fn());
+vi.mock("expo-apple-authentication", () => ({ signInAsync: promptApple }));
+
+describe("confirmed Apple deletion", () => {
+  it("only sends the fresh code and cleans the account after a valid receipt", async () => {
+    promptApple.mockResolvedValueOnce({ authorizationCode: "one-time", identityToken: "private" });
+    const send = vi.fn(async () => Response.json({ status: "queued" }, { status: 202 }));
+    vi.stubGlobal("fetch", send);
+    expect((await requestAppleDeletion("owner")).ok).toBe(true);
+    expect(send).toHaveBeenCalledWith("https://api.test/api/v1/account/apple-deletion",
+      expect.objectContaining({ method: "POST", body: '{"authorization_code":"one-time"}' }));
+    expect(purge).toHaveBeenCalledWith("owner");
+    expect(auth.signOut).toHaveBeenCalledOnce();
+  });
+
+  it("keeps local data and never falls back to another route on an unavailable server", async () => {
+    promptApple.mockResolvedValueOnce({ authorizationCode: "one-time" });
+    const send = vi.fn(async () => Response.json({ detail: "apple_revocation_unconfigured" }, { status: 503 }));
+    vi.stubGlobal("fetch", send);
+    expect(await requestAppleDeletion("owner")).toMatchObject({ ok: false, error: { code: "apple_revocation_unconfigured" } });
+    expect(send).toHaveBeenCalledOnce();
+    expect(purge).not.toHaveBeenCalled();
+  });
+
+  it("does not delete on cancellation, missing proof or an account change during the prompt", async () => {
+    const send = vi.fn();
+    vi.stubGlobal("fetch", send);
+    promptApple.mockRejectedValueOnce({ code: "ERR_REQUEST_CANCELED" }).mockResolvedValueOnce({ authorizationCode: null })
+      .mockImplementationOnce(() => { auth.userId = "another"; return { authorizationCode: "stale" }; });
+    try {
+      expect(await requestAppleDeletion("owner")).toMatchObject({ ok: false, error: { code: "apple_cancelled" } });
+      expect((await requestAppleDeletion("owner")).ok).toBe(false);
+      expect((await requestAppleDeletion("owner")).ok).toBe(false);
+      expect(send).not.toHaveBeenCalled();
+      expect(purge).not.toHaveBeenCalled();
+    } finally {
+      auth.userId = "owner";
+    }
+  });
 });

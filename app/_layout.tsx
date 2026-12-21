@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { ActivityIndicator, AppState, View } from "react-native";
+import { ActivityIndicator, AppState, Text, View } from "react-native";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { addRevokeListener } from "expo-apple-authentication";
 import { StatusBar } from "expo-status-bar";
@@ -17,7 +17,7 @@ import { queryClient } from "@/store/queryClient";
 import { useAuthStore } from "@/store/authStore";
 import { useBillingStore } from "@/store/billingStore";
 import { useSkaterProfileStore } from "@/store/skaterProfileStore";
-import { initOutbox } from "@/store/outbox";
+import { Button } from "@/ui/components/Button";
 import { reconcileOwnedWork, subscribeReconcileTriggers } from "@/store/reconcile";
 import {
   isOnboardingComplete,
@@ -25,7 +25,7 @@ import {
   resolveEntryRoute,
   resumeStep,
 } from "@/domain/skaterProfile";
-import { color } from "@/ui/tokens";
+import { color, space, textStyle } from "@/ui/tokens";
 
 /**
  * Routes on authentication plus server-confirmed onboarding. A profile that is
@@ -35,6 +35,7 @@ import { color } from "@/ui/tokens";
 function AuthGate({ children }: { children: ReactNode }) {
   const phase = useAuthStore((s) => s.phase);
   const userId = useAuthStore((s) => s.userId);
+  const recovery = useAuthStore((s) => s.recovery);
   const hydrate = useAuthStore((s) => s.hydrate);
   const identifyBilling = useBillingStore((s) => s.identify);
   const disconnectBilling = useBillingStore((s) => s.disconnect);
@@ -46,7 +47,6 @@ function AuthGate({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    void initOutbox();
     void hydrate();
   }, [hydrate]);
 
@@ -105,6 +105,17 @@ function AuthGate({ children }: { children: ReactNode }) {
     if (onSignIn || inOnboarding) router.replace("/");
   }, [route, segments, router, draftStep]);
 
+  if (recovery) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", padding: space.xl, gap: space.lg, backgroundColor: color.bg }}>
+        <Text accessibilityRole="alert" style={{ ...textStyle.body, color: color.textPrimary }}>
+          {recovery === "sign_out" ? "OnFlow couldn’t finish signing out." : "OnFlow couldn’t open your saved session."}
+          {" "}Check that your phone is unlocked and has free storage, then try again.
+        </Text>
+        <Button label={recovery === "sign_out" ? "Retry sign-out" : "Try again"} onPress={() => void hydrate()} />
+      </View>
+    );
+  }
   if (route === "loading") {
     return (
       <View style={{ flex: 1, backgroundColor: color.bg, alignItems: "center", justifyContent: "center" }}>
@@ -116,14 +127,14 @@ function AuthGate({ children }: { children: ReactNode }) {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     BebasNeue_400Regular,
     Sora_400Regular,
     Sora_600SemiBold,
     JetBrainsMono_400Regular,
   });
 
-  if (!fontsLoaded) {
+  if (!fontsLoaded && !fontError) {
     return (
       <View style={{ flex: 1, backgroundColor: color.bg, alignItems: "center", justifyContent: "center" }}>
         <ActivityIndicator color={color.neon} />

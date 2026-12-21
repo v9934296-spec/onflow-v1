@@ -11,6 +11,7 @@ import {
   retryFrom,
   toCatalogErrorKind,
 } from "../domain/outbox";
+import { saveReview } from "./offlineHistory";
 import { ensureStarted } from "./sessionStarts";
 import { inspectVideo } from "./inspectVideo";
 import { stanceWire } from "../domain/tricks";
@@ -304,6 +305,7 @@ export async function applyJobPoll(
   if (polled.data.status === "completed") {
     const next: OutboxRow = { ...row, state: "ready", errorKind: null };
     await upsertOutbox(next);
+    saveReview(row.ownerUserId, polled.data);
     return next;
   }
   if (polled.data.status === "failed") {

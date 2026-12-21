@@ -257,3 +257,26 @@ def test_google_transport_error_becomes_unavailable(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(google_auth.id_token, "verify_oauth2_token", _boom)
     with pytest.raises(GoogleAuthUnavailableError):
         google_auth.verify_google_id_token("x" * 20)
+
+
+@pytest.mark.parametrize("claim", ["false", False, None, 1, "yes"])
+def test_apple_requires_verified_email_before_linking(oauth_client, monkeypatch, claim) -> None:
+    claims = {"sub": "apple-sub", "email": "skater@onflow.test", "email_verified": claim}
+    monkeypatch.setattr("app.routers.oauth_signin.verify_apple_id_token", lambda _: claims)
+    assert oauth_client.post("/api/v1/auth/apple", json={"id_token": "x" * 40}).status_code == 403
+
+
+def test_apple_accepts_string_true_but_never_replaces_a_linked_subject(oauth_client, monkeypatch) -> None:
+    claims = {"sub": "first", "email": "skater@onflow.test", "email_verified": "true"}
+    monkeypatch.setattr("app.routers.oauth_signin.verify_apple_id_token", lambda _: claims)
+
+    def login():
+        return oauth_client.post("/api/v1/auth/apple", json={"id_token": "x" * 40})
+
+    original = login()
+    assert original.status_code == 200
+    claims["sub"] = "second"
+    assert login().status_code == 422
+    claims.clear()
+    claims["sub"] = "first"
+    assert login().json()["user_id"] == original.json()["user_id"]

@@ -14,3 +14,10 @@ export function hasProEntitlement(
 ): boolean {
   return activeEntitlementIds.includes(entitlementId);
 }
+
+// The server credits only the approved Apple products. A package label alone
+// cannot establish what StoreKit will charge for or how often it renews.
+export const PRO_SUBSCRIPTIONS = {
+  $rc_monthly: { productId: "com.onflow.lite.monthly", period: "P1M", label: "Monthly" },
+  $rc_annual: { productId: "com.onflow.lite.yearly", period: "P1Y", label: "Annual" },
+} as const satisfies Record<PaywallPackageId, { productId: string; period: string; label: string }>;

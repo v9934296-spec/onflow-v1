@@ -2,15 +2,22 @@ name: iOS native compile
 
 on:
   workflow_dispatch:
+    inputs:
+      smoke:
+        description: Start a standalone Release build and check sign-in twice on iPhone Simulator
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   simulator:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     env:
+      # Match EAS production. Newer Clang releases reject React Native 0.79's fmt 11.0.2.
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
       EXPO_NO_TELEMETRY: "1"
       COCOAPODS_DISABLE_STATS: "true"
     steps:
@@ -21,12 +28,36 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
+      - run: xcodebuild -version
+      - run: npm ci --no-audit --no-fund
       - run: npx --no-install expo prebuild --platform ios --no-install
-      - working-directory: ios
+      - name: Install native dependencies and verify Apple entitlement
+        working-directory: ios
         run: |
           pod install
           grep -Fq 'OnflowVideo (' Podfile.lock
+          test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.applesignin:0' OnFlow/OnFlow.entitlements)" = Default
+      - name: Build OnFlow for the iOS simulator
+        working-directory: ios
+        env:
+          CONFIGURATION: ${{ inputs.smoke && 'Release' || 'Debug' }}
+        run: |
+          # Simulator-only ad hoc signing supplies the app identity Keychain requires.
+          # No Apple Developer signing identity or provisioning profile is used.
           xcodebuild -workspace OnFlow.xcworkspace -scheme OnFlow \
-            -configuration Debug -destination 'generic/platform=iOS Simulator' \
-            -quiet CODE_SIGNING_ALLOWED=NO build
+            -configuration "$CONFIGURATION" -derivedDataPath "$RUNNER_TEMP/onflow-build" -destination 'generic/platform=iOS Simulator' \
+            -quiet ARCHS=arm64 CODE_SIGN_IDENTITY="-" build
+      - name: Check fresh launch and large-text relaunch
+        if: inputs.smoke
+        run: |
+          bash scripts/smoke-ios-simulator.sh \
+            "$RUNNER_TEMP/onflow-build/Build/Products/Release-iphonesimulator/OnFlow.app" \
+            "$RUNNER_TEMP/onflow-screens"
+      - name: Keep the signed-out screenshots for review
+        if: always() && inputs.smoke
+        uses: actions/upload-artifact@v4
+        with:
+          name: onflow-sign-in
+          path: ${{ runner.temp }}/onflow-screens/*.png
+          retention-days: 3
+          if-no-files-found: warn

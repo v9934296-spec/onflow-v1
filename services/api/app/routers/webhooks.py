@@ -220,6 +220,8 @@ async def revenuecat_webhook(request: Request) -> dict:
         )
         if applied.duplicate:
             return _duplicate_response(event_id)
+        if applied.deleted:
+            return {"ok": True, "action": "deleted_account_ignored"}
         if applied.user_id is None:
             _raise_unknown_user_retry(event_type, rc_app_user_id)
 
@@ -278,6 +280,8 @@ async def revenuecat_webhook(request: Request) -> dict:
         )
         if applied.duplicate:
             return _duplicate_response(event_id)
+        if applied.deleted:
+            return {"ok": True, "action": "deleted_account_ignored"}
         if applied.user_id is None:
             _raise_unknown_user_retry(event_type, rc_app_user_id)
         if applied.stale:

@@ -2,7 +2,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.gemini_config import GeminiNotConfiguredError, get_gemini_api_key
@@ -70,6 +70,11 @@ class Settings(BaseSettings):
     google_client_ids: str = ""
     # Apple Sign In bundle id (aud claim); Railway: ONFLOW_APPLE_BUNDLE_ID
     apple_bundle_id: str = "com.onflow.lite"
+    # Server-side Sign in with Apple credentials, separate from App Store billing.
+    apple_team_id: str = ""
+    apple_key_id: str = ""
+    apple_private_key: SecretStr = SecretStr("")
+    apple_revocation_key: SecretStr = SecretStr("")
 
     # Comma-separated operator emails auto-promoted to users.is_admin on sign-in.
     # Required in production/staging; admin routes check users.is_admin (see app/deps/admin.py).

@@ -404,3 +404,47 @@ def test_unrelated_product_expiration_cannot_revoke_pro(
 
     assert ignored["action"] == "ignored_unknown_product"
     assert client.app.state.db.get_user_tier(user_id) == "pro"
+
+
+def test_onflow_store_products_sync_and_delayed_events_after_deletion(client, monkeypatch):
+    """Exercise the exact iOS IDs with realistic, local-only webhook deliveries."""
+    monthly = "com.onflow.lite.monthly"
+    yearly = "com.onflow.lite.yearly"
+    _allow_pro_products(monkeypatch, f"{monthly},{yearly}")
+    monkeypatch.setenv("ONFLOW_RC_WEBHOOK_SECRET", "synthetic-test-secret")
+    account = client.post("/api/v1/auth/session", json={"email": "ios@onflow.test"}).json()
+    uid = account["user_id"]
+    auth = {"Authorization": "Bearer " + account["session_token"]}
+    client.app.state.db.set_user_tier(uid, "free")
+
+    def sync():
+        response = client.post("/api/v1/billing/sync", headers=auth,
+                               json={"rc_app_user_id": uid, "has_pro": True})
+        assert response.status_code == 200
+        return response.json()["tier"]
+
+    def deliver(product, kind, timestamp):
+        response = client.post(
+            "/api/v1/webhooks/revenuecat", headers={"Authorization": "Bearer synthetic-test-secret"},
+            json={"event": {"id": f"ios-event-{timestamp}", "app_user_id": uid,
+                            "type": kind, "product_id": product, "event_timestamp_ms": timestamp}},
+        )
+        assert response.status_code == 200
+        return response.json()["action"]
+
+    assert sync() == "free"
+    assert client.post("/api/v1/webhooks/revenuecat", json={}).status_code == 401
+    assert deliver(monthly, "INITIAL_PURCHASE", 1000) == "tier_set_pro"
+    assert deliver(monthly, "INITIAL_PURCHASE", 1000) == "duplicate_event_ignored"
+    assert sync() == "pro"
+    assert deliver(yearly, "INITIAL_PURCHASE", 2000) == "tier_set_pro"
+    assert deliver(monthly, "EXPIRATION", 3000) == "entitlement_remains_pro"
+    assert sync() == "pro"
+    assert deliver(yearly, "EXPIRATION", 4000) == "tier_set_free"
+    assert sync() == "free"
+    assert client.delete("/api/v1/account", headers=auth).status_code == 202
+    assert deliver(yearly, "RENEWAL", 5000) == "deleted_account_ignored"
+    assert deliver(yearly, "RENEWAL", 5000) == "duplicate_event_ignored"
+    assert deliver("onflow_reup_pack_399", "NON_RENEWING_PURCHASE", 6000) == "deleted_account_ignored"
+    user = client.app.state.db.get_user(uid)
+    assert user.rc_customer_id is None and user.tier == "free" and user.bonus_analyses == 0

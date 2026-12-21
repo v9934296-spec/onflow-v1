@@ -4,6 +4,7 @@ import { recordOutcome } from "../attempts";
 const state = vi.hoisted(() => ({
   owner: "a", save: vi.fn(), write: vi.fn(),
   row: {
+    sealedUntil: undefined as number | undefined,
     ownerUserId: "a", sessionId: "original", localId: "take", clipId: "receipt",
     capturedAt: "2026-10-01T12:00:00Z", state: "ready",
     trick: { trickId: "kickflip", canonicalName: "Kickflip" },
@@ -28,4 +29,15 @@ it("requires the owned receipt and replays the original call with stable identit
     loggedAt: state.row.capturedAt, outcome: "missed",
   });
   expect(state.write).toHaveBeenCalledWith({ ...state.row, outcome: "missed" });
+});
+
+it("refuses to log an outcome against a clip pending permanent deletion", async () => {
+  state.row.sealedUntil = 0;
+  state.save.mockClear();
+  try {
+    expect(await recordOutcome("landed", "take", "receipt")).toBe("unavailable");
+    expect(state.save).not.toHaveBeenCalled();
+  } finally {
+    state.row.sealedUntil = undefined;
+  }
 });

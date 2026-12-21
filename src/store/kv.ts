@@ -9,6 +9,7 @@ const preferences = {
 };
 
 export const kvKeys = {
+  pendingSignOut: "onflow.pendingSignOut.v1",
   activeSessionId: "onflow.activeSessionId",
   activeSession: "onflow.activeSession",
   selectedTrick: "onflow.selectedTrick",
@@ -32,7 +33,10 @@ export const kvUserKeys = {
   trickUsage: (userId: string) => `onflow.trickUsage.v2.${userId}`,
   skaterProfile: (userId: string) => `onflow.skaterProfile.v1.${userId}`,
   onboardingDraft: (userId: string) => `onflow.onboardingDraft.v1.${userId}`,
+  history: (userId: string, kind: string) => `onflow.history.v1.${kind}.${userId}`,
   viewed: (userId: string) => `onflow.viewed.v1.${userId}`,
+  recoveryStarts: (userId: string) => `onflow.recovery.starts.${userId}`,
+  recoveryEnds: (userId: string) => `onflow.recovery.ends.${userId}`,
   pendingStarts: (userId: string) => `onflow.pendingStarts.v1.${userId}`,
   pendingAttempts: (userId: string) => `onflow.pendingAttempts.v1.${userId}`,
   activeSessionId: (userId: string) => `onflow.activeSessionId.v2.${userId}`,
@@ -43,8 +47,8 @@ export const kvUserKeys = {
 
 const durable = new SQLiteStorage("onflow-work.db");
 
-function isMutation(key: string) {
-  return key.startsWith("onflow.pendingStarts.") || key === kvKeys.outbox || key.startsWith("onflow.pendingAttempts.") ||
+function isDurable(key: string) {
+  return key.startsWith("onflow.history.") || key.startsWith("onflow.pendingStarts.") || key === kvKeys.outbox || key.startsWith("onflow.pendingAttempts.") ||
     key.startsWith("onflow.pendingSessionEnd.") || key.startsWith("onflow.recovery.");
 }
 
@@ -52,7 +56,7 @@ function isMutation(key: string) {
  * SQLite write leaves the MMKV copy intact. SQLite wins after a restart. */
 export const kv = {
   get(key: string): string | null {
-    if (!isMutation(key)) return preferences.get(key);
+    if (!isDurable(key)) return preferences.get(key);
     const stored = durable.getItemSync(key);
     if (stored != null) return stored;
     const legacy = preferences.get(key);
@@ -62,12 +66,12 @@ export const kv = {
     return legacy;
   },
   set(key: string, value: string): void {
-    if (!isMutation(key)) return preferences.set(key, value);
+    if (!isDurable(key)) return preferences.set(key, value);
     durable.setItemSync(key, value);
     preferences.delete(key);
   },
   delete(key: string): void {
     preferences.delete(key);
-    if (isMutation(key)) durable.removeItemSync(key);
+    if (isDurable(key)) durable.removeItemSync(key);
   },
 };

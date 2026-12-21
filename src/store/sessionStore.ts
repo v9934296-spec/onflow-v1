@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { SelectedTrick, SkateSession } from "../domain/models";
 import { kv, kvUserKeys } from "./kv";
+import { readPreference, readSessionQueue, savedEnd, savedSession, savedTrick } from "./sessionStorage";
 import { useAuthStore } from "./authStore";
 
 export interface PendingSessionEnd {
@@ -20,25 +21,19 @@ interface SessionSlice {
   setSession: (session: SkateSession | null) => void;
   setTrick: (trick: SelectedTrick | null) => void;
   setPendingEnd: (pending: PendingSessionEnd) => void;
-  hydrateFromKv: () => void;
+  hydrateFromKv: (owner?: string | null) => void;
   clearInMemory: () => void;
 }
 
-function readJson<T>(key: string): T | null {
-  const raw = kv.get(key);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    kv.delete(key);
-    return null;
-  }
+function readEnds(userId: string): PendingSessionEnd[] {
+  return readSessionQueue(kvUserKeys.pendingSessionEnd(userId), kvUserKeys.recoveryEnds(userId), savedEnd);
 }
 
-function readEnds(userId: string): PendingSessionEnd[] {
-  const saved = readJson<PendingSessionEnd | PendingSessionEnd[]>(kvUserKeys.pendingSessionEnd(userId));
-  // Previous installations stored a single end.
-  return saved ? (Array.isArray(saved) ? saved : [saved]) : [];
+function clearActive(userId: string) {
+  // Keep the session until last so an interrupted close is replayable.
+  kv.delete(kvUserKeys.selectedTrick(userId));
+  kv.delete(kvUserKeys.activeSessionId(userId));
+  kv.delete(kvUserKeys.activeSession(userId));
 }
 
 function saveEnds(userId: string, pendingEnds: PendingSessionEnd[]) {
@@ -61,11 +56,11 @@ export const useSessionStore = create<SessionSlice>((set) => ({
     if (session) {
       kv.set(kvUserKeys.activeSessionId(userId), session.id);
       kv.set(kvUserKeys.activeSession(userId), JSON.stringify(session));
+      set({ session });
     } else {
-      kv.delete(kvUserKeys.activeSessionId(userId));
-      kv.delete(kvUserKeys.activeSession(userId));
+      clearActive(userId);
+      set({ session: null, trick: null });
     }
-    set({ session });
   },
   setTrick: (trick) => {
     const userId = useAuthStore.getState().userId;
@@ -86,12 +81,15 @@ export const useSessionStore = create<SessionSlice>((set) => ({
     if (!owner) return;
     set(saveEnds(owner, readEnds(owner).filter((item) => item.sessionId !== sessionId)));
   },
-  hydrateFromKv: () => {
-    const userId = useAuthStore.getState().userId;
+  hydrateFromKv: (userId = useAuthStore.getState().userId) => {
     const pendingEnds = userId ? readEnds(userId) : [];
+    const saved = userId ? readPreference(kvUserKeys.activeSession(userId), savedSession) : null;
+    // A crash can land between persisting the end and removing the active session.
+    const closed = saved && (saved.endedAt !== null || pendingEnds.some((end) => end.sessionId === saved.id));
+    if (userId && closed) clearActive(userId);
     set({
-      trick: userId ? readJson<SelectedTrick>(kvUserKeys.selectedTrick(userId)) : null,
-      session: userId ? readJson<SkateSession>(kvUserKeys.activeSession(userId)) : null,
+      trick: userId ? readPreference(kvUserKeys.selectedTrick(userId), savedTrick) : null,
+      session: closed ? null : saved,
       pendingEnds,
       pendingEnd: pendingEnds[0] ?? null,
       hydrating: false,
