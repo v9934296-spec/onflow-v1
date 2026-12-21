@@ -147,3 +147,36 @@ it("isolates a failed file purge and retries it without restoring deleted accoun
   expect(await getOutbox("other")).toEqual(other);
   expect(remove).toHaveBeenCalledTimes(3);
 });
+
+it("never discards valid clips when a recovery write fails", async () => {
+  const raw = JSON.stringify([row(), { schemaVersion: 2 }]);
+  kv.set(kvKeys.outbox, raw);
+  const write = vi.spyOn(kv, "set").mockImplementationOnce(() => { throw new Error("disk full"); });
+  await expect(listOutboxForUser("user-1")).rejects.toThrow("disk full");
+  write.mockRestore();
+  expect(kv.get(kvKeys.outbox)).toBe(raw);
+  resetOutboxStoreForTests();
+  expect(await listOutboxForUser("user-1")).toEqual([row()]);
+  expect(kv.get("onflow.recovery.outbox")).toBe(raw);
+});
+
+it("keeps a failed restoration sealed and makes a retry durable", async () => {
+  await upsertOutbox(row());
+  sealAccountMedia("user-1", 0);
+  const write = vi.spyOn(kv, "set").mockImplementationOnce(() => { throw new Error("disk full"); });
+  await expect(restoreAccountMedia("user-1", 1)).rejects.toThrow("disk full");
+  write.mockRestore();
+  expect(await listOutboxForUser("user-1")).toEqual([]);
+  await restoreAccountMedia("user-1", 2);
+  resetOutboxStoreForTests();
+  expect(await listOutboxForUser("user-1")).toEqual([row()]);
+});
+
+it("does not unseal footage for a login cancelled during expired file cleanup", async () => {
+  await upsertOutbox(row({ sealedUntil: 500 }));
+  await upsertOutbox(row({ localId: mintLocalId("old"), sealedUntil: 0 }));
+  await restoreAccountMedia("user-1", 1, () => false);
+  resetOutboxStoreForTests();
+  expect(await listOutboxForUser("user-1")).toEqual([]);
+  expect(await getOutbox("old")).toBeNull();
+});

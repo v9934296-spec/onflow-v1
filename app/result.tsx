@@ -85,7 +85,7 @@ export default function ResultScreen() {
     if (!localId) return;
     let cancelled = false;
     void getOutbox(localId).then((found) => {
-      if (cancelled || !found || found.ownerUserId !== currentUserId || found.sealedUntil || found.clipId !== clipId) return;
+      if (cancelled || !found || found.ownerUserId !== currentUserId || found.sealedUntil != null || found.clipId !== clipId) return;
       setRow(found);
       if (delivery?.state === "dead") {
         setOutcome(null);

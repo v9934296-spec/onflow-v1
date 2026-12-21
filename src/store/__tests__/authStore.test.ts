@@ -179,3 +179,24 @@ describe("session recovery", () => {
     expect(clearSession).not.toHaveBeenCalled();
   });
 });
+
+it("finishes an interrupted sign-out across a cold start before reading Keychain", async () => {
+  const { kv, kvKeys } = await import("../kv");
+  const { useAuthStore: store } = await import("../authStore");
+  store.setState({ phase: "signed_in", userId: "previous" });
+  clearSession.mockRejectedValueOnce(new Error("locked"));
+  await store.getState().signOut();
+  expect(kv.get(kvKeys.pendingSignOut)).toBe("previous");
+
+  // Simulate the durable marker surviving a fresh JS runtime.
+  vi.resetModules();
+  const fresh = await import("../kv");
+  fresh.kv.set(kvKeys.pendingSignOut, "previous");
+  const { useAuthStore: next } = await import("../authStore");
+  await next.getState().hydrate();
+  expect(loadSession).not.toHaveBeenCalled();
+  expect(fetchMe).not.toHaveBeenCalled();
+  expect(clearSession).toHaveBeenCalledTimes(2);
+  expect(fresh.kv.get(kvKeys.pendingSignOut)).toBeNull();
+  expect(next.getState()).toMatchObject({ phase: "signed_out", userId: null, recovery: null });
+});

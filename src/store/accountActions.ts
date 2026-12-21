@@ -61,6 +61,8 @@ async function eraseLocalAccount(userId: string) {
       kvUserKeys.pendingSessionEnd(userId),
       kvUserKeys.pendingAttempts(userId),
       kvUserKeys.pendingStarts(userId),
+      kvUserKeys.recoveryStarts(userId),
+      kvUserKeys.recoveryEnds(userId),
       kvUserKeys.viewed(userId),
       `onflow.recovery.attempts.${userId}`,
       kvUserKeys.onboardingDraft(userId),

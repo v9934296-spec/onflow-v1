@@ -8,7 +8,7 @@ import { getOutbox, upsertOutbox } from "./outbox";
 export async function recordOutcome(outcome: AttemptOutcome, localId: string, clipId: string) {
   const row = await getOutbox(localId);
   const owner = useAuthStore.getState().userId;
-  if (!owner || row?.ownerUserId !== owner || row.sealedUntil || row.clipId !== clipId ||
+  if (!owner || row?.ownerUserId !== owner || row.sealedUntil != null || row.clipId !== clipId ||
       !row.sessionId || !row.trick || row.state !== "ready" || row.outcome) return "unavailable";
   const attempt: Attempt = {
     id: mintAttemptId(`clip-${row.localId}`),

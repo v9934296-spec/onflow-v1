@@ -1,8 +1,7 @@
 import { createSession, endSession as endSessionApi, fetchSession } from "../api/endpoints";
 import { ensureStarted, pendingStarts, queueStart } from "./sessionStarts";
-import { fail, ok, type ApiErrorKind } from "../api/types";
+import { fail, ok } from "../api/types";
 import { useSessionStore } from "./sessionStore";
-import { kv, kvUserKeys } from "./kv";
 import { useAuthStore } from "./authStore";
 import { mintSessionId, mintTrickId } from "../domain/mappers/ids";
 import type { CatalogTrick, SelectedTrick } from "../domain/models";
@@ -47,32 +46,17 @@ export async function startFreeSkateSession() {
 export async function restoreActiveSession() {
   const userId = useAuthStore.getState().userId;
   if (!userId) return;
-  const id = kv.get(kvUserKeys.activeSessionId(userId));
+  const id = useSessionStore.getState().session?.id;
   if (!id || pendingStarts(userId).some((row) => row.id === id)) return;
   const res = await fetchSession(id);
   if (useAuthStore.getState().userId !== userId || useSessionStore.getState().session?.id !== id) return;
+  // A malformed or unrelated reply cannot establish that this session ended.
   if (res.ok) {
-    if (res.data.endedAt) {
-      useSessionStore.getState().setSession(null);
-      useSessionStore.getState().setTrick(null);
-      return;
-    }
-    useSessionStore.getState().setSession(res.data);
-    return;
+    if (res.data.id !== id) return;
+    useSessionStore.getState().setSession(res.data.endedAt ? null : res.data);
+  } else if (res.error.status === 404) {
+    useSessionStore.getState().setSession(null);
   }
-  if (isTransient(res.error.kind)) return;
-  useSessionStore.getState().setSession(null);
-}
-
-function isTransient(kind: ApiErrorKind): boolean {
-  return (
-    kind === "offline" ||
-    kind === "server" ||
-    kind === "cancelled" ||
-    kind === "configuration" ||
-    kind === "rate_limited" ||
-    kind === "unauthorized"
-  );
 }
 
 /**
@@ -88,12 +72,10 @@ export async function closeSession() {
   const endedAt = session.endedAt ?? new Date().toISOString();
   if (session.endedAt) {
     store.setSession(null);
-    store.setTrick(null);
     return;
   }
   store.setPendingEnd({ sessionId: session.id, endedAt });
   store.setSession(null);
-  store.setTrick(null);
   if (!owner || !(await ensureStarted(owner, session.id)).ok || useAuthStore.getState().userId !== owner) return;
   const res = await endSessionApi(session.id, endedAt);
   if (useAuthStore.getState().userId === owner && (res.ok || res.error.status === 404)) {

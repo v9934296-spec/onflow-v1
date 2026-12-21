@@ -2,17 +2,11 @@ import { createSession } from "../api/endpoints";
 import { fail, ok } from "../api/types";
 import type { SkateSession } from "../domain/models";
 import { kv, kvUserKeys } from "./kv";
+import { readSessionQueue, savedSession } from "./sessionStorage";
 import { useAuthStore } from "./authStore";
 
 export function pendingStarts(owner: string): SkateSession[] {
-  const raw = kv.get(kvUserKeys.pendingStarts(owner));
-  if (!raw) return [];
-  const items: unknown = JSON.parse(raw);
-  if (!Array.isArray(items) || !items.every((item) => item && typeof item.id === "string" &&
-    typeof item.startedAt === "string" && Number.isFinite(Date.parse(item.startedAt)))) {
-    throw new Error("Invalid pending session data");
-  }
-  return items;
+  return readSessionQueue(kvUserKeys.pendingStarts(owner), kvUserKeys.recoveryStarts(owner), savedSession);
 }
 
 export function queueStart(owner: string, session: SkateSession) {

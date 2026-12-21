@@ -9,6 +9,7 @@ const preferences = {
 };
 
 export const kvKeys = {
+  pendingSignOut: "onflow.pendingSignOut.v1",
   activeSessionId: "onflow.activeSessionId",
   activeSession: "onflow.activeSession",
   selectedTrick: "onflow.selectedTrick",
@@ -33,6 +34,8 @@ export const kvUserKeys = {
   skaterProfile: (userId: string) => `onflow.skaterProfile.v1.${userId}`,
   onboardingDraft: (userId: string) => `onflow.onboardingDraft.v1.${userId}`,
   viewed: (userId: string) => `onflow.viewed.v1.${userId}`,
+  recoveryStarts: (userId: string) => `onflow.recovery.starts.${userId}`,
+  recoveryEnds: (userId: string) => `onflow.recovery.ends.${userId}`,
   pendingStarts: (userId: string) => `onflow.pendingStarts.v1.${userId}`,
   pendingAttempts: (userId: string) => `onflow.pendingAttempts.v1.${userId}`,
   activeSessionId: (userId: string) => `onflow.activeSessionId.v2.${userId}`,

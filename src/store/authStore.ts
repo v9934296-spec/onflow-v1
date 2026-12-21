@@ -4,6 +4,7 @@ import { setTokenProvider, setUnauthorizedHandler } from "../api/client";
 import { fetchMe, signInWithApple } from "../api/endpoints";
 import { restoreAccountMedia, sealAccountMedia } from "./outbox";
 import { queryClient } from "./queryClient";
+import { kv, kvKeys } from "./kv";
 
 function bindAccount(userId: string) {
   setTokenProvider(async () => {
@@ -38,7 +39,7 @@ export const useAuthStore = create<AuthSlice>((set, get) => {
   }
 
   async function activate(owner: string, ticket: number) {
-    await restoreAccountMedia(owner);
+    await restoreAccountMedia(owner, Date.now(), () => ticket === generation);
     const { useSessionStore } = await import("./sessionStore");
     if (ticket !== generation) return false;
     // Restore all owner-scoped state before allowing protected screens to mount.
@@ -63,6 +64,14 @@ export const useAuthStore = create<AuthSlice>((set, get) => {
         if (get().phase === "signed_in") void get().signOut();
       });
       try {
+        // A killed process may have left credentials in Keychain. Finish the
+        // requested sign-out before reading a token or mounting private screens.
+        const pendingExit = kv.get(kvKeys.pendingSignOut);
+        if (pendingExit !== null) {
+          exiting = pendingExit || null;
+          await get().signOut();
+          return;
+        }
         const session = await loadSession();
         // This also initializes the outbox. Storage errors must reach the retry UI.
         await restoreAccountMedia(null);
@@ -136,11 +145,16 @@ export const useAuthStore = create<AuthSlice>((set, get) => {
       lock(null);
       try {
         try {
-          // Serialize Keychain writes so a late save cannot resurrect a signed-out session.
-          if (pendingSave) await pendingSave;
+          // Only the owner ID is persisted here. Even if storage is full,
+          // finish any in-flight Keychain write before removing credentials.
+          kv.set(kvKeys.pendingSignOut, exiting ?? "");
           if (exiting) sealAccountMedia(exiting);
         } finally {
-          await clearSession();
+          try {
+            if (pendingSave) await pendingSave;
+          } finally {
+            await clearSession();
+          }
         }
         const { resetSessionAttempts } = await import("./sessionAttempts");
         resetSessionAttempts();
@@ -150,6 +164,7 @@ export const useAuthStore = create<AuthSlice>((set, get) => {
         }
         const { useSessionStore } = await import("./sessionStore");
         useSessionStore.getState().clearInMemory();
+        kv.delete(kvKeys.pendingSignOut);
         exiting = null;
         set({ phase: "signed_out", userId: null, recovery: null });
       } catch {

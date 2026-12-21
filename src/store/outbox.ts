@@ -16,20 +16,22 @@ function ensureHydrated(): void {
   if (hydrated) return;
   const raw = kv.get(kvKeys.outbox);
   if (!raw) { hydrated = true; return; }
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) throw new Error("Invalid outbox");
-    let incompatible = false;
-    for (const item of parsed) {
-      if (!item || typeof item !== "object") { incompatible = true; continue; }
-      const row = item as OutboxRow;
-      if (row.schemaVersion !== SCHEMA_VERSION || typeof row.localId !== "string") { incompatible = true; continue; }
-      rows.set(row.localId, row);
-    }
-    if (incompatible) kv.set("onflow.recovery.outbox", raw);
+    parsed = JSON.parse(raw);
   } catch {
+    parsed = null;
+  }
+  // Storage errors must reach startup recovery, never the corrupt-data path.
+  if (!Array.isArray(parsed)) {
     kv.set("onflow.recovery.outbox", raw);
     kv.delete(kvKeys.outbox);
+  } else {
+    const valid = parsed.filter((item): item is OutboxRow =>
+      item?.schemaVersion === SCHEMA_VERSION && typeof item.localId === "string" &&
+      typeof item.ownerUserId === "string");
+    if (valid.length !== parsed.length) kv.set("onflow.recovery.outbox", raw);
+    for (const row of valid) rows.set(row.localId, row);
   }
   hydrated = true;
 }
@@ -136,27 +138,40 @@ async function removeOwnedCopy(row: OutboxRow) {
 }
 
 /** Run before resuming the outbox. Returning in time unseals only this account. */
-export async function restoreAccountMedia(userId: string | null, now = Date.now()) {
+export async function restoreAccountMedia(
+  userId: string | null, now = Date.now(), stillCurrent: () => boolean = () => true,
+) {
   ensureHydrated();
-  let changed = false;
-  for (const [id, row] of rows) {
-    if (row.sealedUntil == null) continue;
-    if (now >= row.sealedUntil) {
-      try {
-        await removeOwnedCopy(row);
-      } catch {
-        // Keep this row sealed. A transient filesystem error must not block sign-in.
-        continue;
-      }
-      if (rows.get(id) !== row) continue;
-      rows.delete(id);
-      changed = true;
-    } else if (row.ownerUserId === userId) {
-      rows.set(id, { ...row, sealedUntil: undefined });
-      changed = true;
+  const expired = new Set<OutboxRow>();
+  for (const row of rows.values()) {
+    if (row.sealedUntil == null || now < row.sealedUntil) continue;
+    try {
+      await removeOwnedCopy(row);
+      expired.add(row);
+    } catch {
+      // A transient filesystem error keeps this row sealed for a later retry.
     }
   }
-  if (changed) persist();
+  // The owner may have signed out while old files were being removed.
+  const restoreOwner = stillCurrent() ? userId : null;
+  const changed = new Map<string, OutboxRow>();
+  for (const [id, row] of rows) {
+    if (row.sealedUntil == null) continue;
+    if (expired.has(row)) {
+      changed.set(id, row);
+      rows.delete(id);
+    } else if (row.ownerUserId === restoreOwner && now < row.sealedUntil) {
+      changed.set(id, row);
+      rows.set(id, { ...row, sealedUntil: undefined });
+    }
+  }
+  if (!changed.size) return;
+  try {
+    persist();
+  } catch (error) {
+    for (const [id, original] of changed) rows.set(id, original);
+    throw error;
+  }
 }
 
 export async function purgeOutboxForUser(userId: string): Promise<void> {
