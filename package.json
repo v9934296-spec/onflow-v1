@@ -19,7 +19,7 @@
     "verify:phase0": "npm run typecheck && npm run lint && npm run verify:boundaries && npm run verify:release-config && npm run api:check && npm run test",
     "verify:all": "npm run verify:phase0 && npm run api:test",
     "e2e:smoke": "maestro test .maestro/smoke-sign-in.yaml",
-    "bundle:ios": "expo export --platform ios --output-dir dist-ios",
+    "bundle:ios": "expo export --platform ios --clear --output-dir dist-ios",
     "download:ios": "node scripts/download-eas-ios.mjs",
     "download:ios:preview": "node scripts/download-eas-ios.mjs preview --simulator",
     "install:ios:simulator": "node scripts/install-ios-simulator.mjs",
