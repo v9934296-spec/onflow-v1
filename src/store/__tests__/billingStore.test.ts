@@ -34,6 +34,28 @@ vi.mock("react-native-purchases", () => ({
   PURCHASES_ERROR_CODE: { PURCHASE_CANCELLED_ERROR: "purchase_cancelled" },
 }));
 
+const monthly = {
+  identifier: "$rc_monthly",
+  product: { identifier: "com.onflow.lite.monthly", subscriptionPeriod: "P1M", price: 4.99, priceString: "$4.99" },
+};
+const annual = {
+  identifier: "$rc_annual",
+  product: {
+    identifier: "com.onflow.lite.yearly", subscriptionPeriod: "P1Y", price: 49.99,
+    priceString: "$49.99", pricePerMonthString: "$4.17",
+  },
+};
+
+async function loadFreeAccount() {
+  const { useBillingStore: store } = await import("../billingStore");
+  getCustomerInfo.mockResolvedValue({ entitlements: { active: {} } });
+  syncBillingState.mockResolvedValue({ ok: true, data: { tier: "free", monthly_free_remaining: 2, bonus_analyses: 0 } });
+  getOfferings.mockResolvedValue({ current: { availablePackages: [monthly, annual] } });
+  await store.getState().identify("user-1");
+  await store.getState().loadPlans();
+  return store;
+}
+
 const priorRcKey = process.env.EXPO_PUBLIC_REVENUECAT_API_KEY;
 
 beforeEach(() => {
@@ -75,8 +97,8 @@ describe("billing store", () => {
     getOfferings.mockResolvedValue({
       current: {
         availablePackages: [
-          { identifier: "$rc_annual", product: { priceString: "$49.99" } },
-          { identifier: "$rc_monthly", product: { priceString: "$4.99" } },
+          annual,
+          monthly,
         ],
       },
     });
@@ -87,6 +109,69 @@ describe("billing store", () => {
       "$rc_monthly",
       "$rc_annual",
     ]);
+  });
+
+  it.each([
+    ["empty", []],
+    ["incomplete", [annual]],
+    ["duplicate package", [monthly, annual, annual]],
+    ["wrong product", [monthly, { ...annual, product: { ...annual.product, identifier: "wrong" } }]],
+    ["wrong period", [monthly, { ...annual, product: { ...annual.product, subscriptionPeriod: "P1M" } }]],
+    ["missing price", [monthly, { ...annual, product: { ...annual.product, priceString: " " } }]],
+    ["invalid amount", [monthly, { ...annual, product: { ...annual.product, price: 0 } }]],
+  ] as const)("blocks stale checkout after a %s offering", async (_, availablePackages) => {
+    const store = await loadFreeAccount();
+    const sdk = (await import("react-native-purchases")).default;
+    expect(store.getState().status).toBe("ready");
+    getOfferings.mockResolvedValueOnce({ current: { availablePackages } });
+    await store.getState().loadPlans();
+    expect(store.getState()).toMatchObject({ status: "unavailable", plans: [] });
+    expect(await store.getState().purchase("$rc_monthly")).toBe(false);
+    expect(sdk.purchasePackage).not.toHaveBeenCalled();
+  });
+
+  it("charges the chosen annual package once and handles cancellation silently", async () => {
+    const store = await loadFreeAccount();
+    const sdk = (await import("react-native-purchases")).default;
+    expect(store.getState().plans[1]).toMatchObject({ price: "$49.99", monthlyEquivalent: "$4.17" });
+    vi.mocked(sdk.purchasePackage).mockRejectedValueOnce({ userCancelled: true });
+    const checkout = store.getState().purchase("$rc_annual");
+    expect(await store.getState().purchase("$rc_monthly")).toBe(false);
+    expect(await store.getState().restore()).toBe(false);
+    expect(await checkout).toBe(false);
+    expect(sdk.purchasePackage).toHaveBeenCalledExactlyOnceWith(annual);
+    expect(store.getState()).toMatchObject({ isPro: false, purchasing: null, message: null });
+  });
+
+  it("ignores a stale offering after the latest fetch fails", async () => {
+    const store = await loadFreeAccount();
+    let resolve!: (value: unknown) => void;
+    getOfferings.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const old = store.getState().loadPlans();
+    await vi.waitFor(() => expect(getOfferings).toHaveBeenCalledTimes(2));
+    getOfferings.mockRejectedValueOnce(new Error("offline"));
+    await store.getState().loadPlans();
+    resolve({ current: { availablePackages: [monthly, annual] } });
+    await old;
+    expect(store.getState()).toMatchObject({ status: "error", plans: [] });
+    expect(await store.getState().purchase("$rc_annual")).toBe(false);
+  });
+
+  it.each(["purchase", "restore"])("confirms Pro only after a valid %s and server sync", async (action) => {
+    const store = await loadFreeAccount();
+    const sdk = (await import("react-native-purchases")).default;
+    const customerInfo = { entitlements: { active: { [PRO_ENTITLEMENT_ID]: {} } } };
+    syncBillingState.mockResolvedValueOnce({ ok: true, data: { tier: "pro" } });
+    if (action === "purchase") {
+      vi.mocked(sdk.purchasePackage).mockResolvedValueOnce({ customerInfo } as never);
+      expect(await store.getState().purchase("$rc_monthly")).toBe(true);
+      expect(sdk.purchasePackage).toHaveBeenCalledExactlyOnceWith(monthly);
+    } else {
+      vi.mocked(sdk.restorePurchases).mockResolvedValueOnce(customerInfo as never);
+      expect(await store.getState().restore()).toBe(true);
+    }
+    expect(store.getState()).toMatchObject({ isPro: true, syncing: false, plans: [], purchasing: null });
+    expect(await store.getState().purchase("$rc_annual")).toBe(false);
   });
 
   it("blocks a repeat purchase while the webhook is pending and recovers on refresh", async () => {
@@ -124,8 +209,7 @@ describe("billing store", () => {
     syncBillingState.mockResolvedValueOnce({ ok: true, data: { tier: "free", monthly_free_remaining: 2, bonus_analyses: 1 } })
       .mockResolvedValueOnce({ ok: false, error: { kind: "offline" } });
     getOfferings.mockResolvedValue({ current: { availablePackages: [
-      { identifier: "$rc_monthly", product: { priceString: "monthly" } },
-      { identifier: "$rc_annual", product: { priceString: "annual" } },
+      monthly, annual,
     ] } });
     await store.getState().identify("user-1");
     expect(store.getState().remaining).toBe(3);
