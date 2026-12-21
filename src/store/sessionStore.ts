@@ -20,7 +20,7 @@ interface SessionSlice {
   setSession: (session: SkateSession | null) => void;
   setTrick: (trick: SelectedTrick | null) => void;
   setPendingEnd: (pending: PendingSessionEnd) => void;
-  hydrateFromKv: () => void;
+  hydrateFromKv: (owner?: string | null) => void;
   clearInMemory: () => void;
 }
 
@@ -86,8 +86,7 @@ export const useSessionStore = create<SessionSlice>((set) => ({
     if (!owner) return;
     set(saveEnds(owner, readEnds(owner).filter((item) => item.sessionId !== sessionId)));
   },
-  hydrateFromKv: () => {
-    const userId = useAuthStore.getState().userId;
+  hydrateFromKv: (userId = useAuthStore.getState().userId) => {
     const pendingEnds = userId ? readEnds(userId) : [];
     set({
       trick: userId ? readJson<SelectedTrick>(kvUserKeys.selectedTrick(userId)) : null,

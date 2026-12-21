@@ -105,3 +105,77 @@ it("checks Apple revocation before making authenticated requests", async () => {
   expect(useAuthStore.getState().phase).toBe("signed_out");
   expect(clearSession).toHaveBeenCalled();
 });
+
+describe("session recovery", () => {
+  it("recovers from a locked Keychain without clearing the saved login", async () => {
+    loadSession.mockRejectedValueOnce(new Error("locked")).mockResolvedValueOnce({ userId: "user", token: "test" });
+    fetchMe.mockResolvedValueOnce({ ok: true, data: { user_id: "user" } });
+    const { useAuthStore: store } = await import("../authStore");
+    await store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ phase: "loading", recovery: "startup", userId: null });
+    expect(clearSession).not.toHaveBeenCalled();
+    await store.getState().hydrate();
+    expect(store.getState()).toMatchObject({ phase: "signed_in", recovery: null, userId: "user" });
+  });
+
+  it("retries a failed sign-out without reloading private data", async () => {
+    clearSession.mockRejectedValueOnce(new Error("locked"));
+    const { useAuthStore: store } = await import("../authStore");
+    store.setState({ phase: "signed_in", userId: "user" });
+    await store.getState().signOut();
+    expect(store.getState()).toMatchObject({ phase: "loading", recovery: "sign_out", userId: null });
+    expect(await store.getState().completeApple("new")).toBe(false);
+    await store.getState().hydrate();
+    expect(clearSession).toHaveBeenCalledTimes(2);
+    expect(loadSession).not.toHaveBeenCalled();
+    expect(store.getState()).toMatchObject({ phase: "signed_out", recovery: null, userId: null });
+  });
+
+  it("keeps the app locked when the queue cannot be read and lets the user retry", async () => {
+    const { kv } = await import("../kv");
+    const read = vi.spyOn(kv, "get").mockImplementationOnce(() => { throw new Error("storage"); });
+    loadSession.mockResolvedValue(null);
+    const { useAuthStore: store } = await import("../authStore");
+    await store.getState().hydrate();
+    expect(store.getState().recovery).toBe("startup");
+    read.mockRestore();
+    await store.getState().hydrate();
+    expect(store.getState().phase).toBe("signed_out");
+  });
+
+  it("does not accept two concurrent Apple tokens", async () => {
+    signInWithApple.mockResolvedValueOnce({ ok: true, data: { user_id: "one", token: "test" } });
+    const { useAuthStore: store } = await import("../authStore");
+    const first = store.getState().completeApple("one", "apple");
+    expect(await store.getState().completeApple("two")).toBe(false);
+    expect(await first).toBe(true);
+    expect(signInWithApple).toHaveBeenCalledOnce();
+    expect(saveSession).toHaveBeenCalledExactlyOnceWith("test", "one", "apple");
+    expect(store.getState().userId).toBe("one");
+  });
+
+  it("never reopens the account after a delayed login write", async () => {
+    let done!: () => void;
+    saveSession.mockReturnValueOnce(new Promise<void>((resolve) => { done = resolve; }));
+    signInWithApple.mockResolvedValueOnce({ ok: true, data: { user_id: "one", token: "test" } });
+    const { useAuthStore: store } = await import("../authStore");
+    const first = store.getState().completeApple("one", "apple");
+    await vi.waitFor(() => expect(saveSession).toHaveBeenCalledOnce());
+    const exit = store.getState().signOut();
+    expect(clearSession).not.toHaveBeenCalled();
+    done();
+    await exit;
+    expect(await first).toBe(false);
+    expect(clearSession).toHaveBeenCalledOnce();
+    expect(store.getState()).toMatchObject({ phase: "signed_out", userId: null });
+  });
+
+  it("locks the app on a failed foreground credential read", async () => {
+    const { useAuthStore: store } = await import("../authStore");
+    store.setState({ phase: "signed_in", userId: "one" });
+    revoked.mockRejectedValueOnce(new Error("locked"));
+    await store.getState().verifyApple();
+    expect(store.getState()).toMatchObject({ phase: "loading", recovery: "startup", userId: null });
+    expect(clearSession).not.toHaveBeenCalled();
+  });
+});
