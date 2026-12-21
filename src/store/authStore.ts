@@ -161,6 +161,8 @@ export const useAuthStore = create<AuthSlice>((set, get) => {
         if (exiting) {
           const { useSkaterProfileStore } = await import("./skaterProfileStore");
           useSkaterProfileStore.getState().purge(exiting);
+          const { clearOfflineHistory } = await import("./offlineHistory");
+          clearOfflineHistory(exiting);
         }
         const { useSessionStore } = await import("./sessionStore");
         useSessionStore.getState().clearInMemory();

@@ -13,10 +13,9 @@ import {
   jobPollDelayMs,
   type ResultLoadPhase,
 } from "@/domain/resultLoad";
-import { markViewed } from "@/store/history";
+import { loadReview, markViewed } from "@/store/history";
 import { getOutbox } from "@/store/outbox";
 import { useAuthStore } from "@/store/authStore";
-import { pollJob } from "@/store/upload";
 import { queryClient } from "@/store/queryClient";
 import { recordOutcome } from "@/store/attempts";
 import { closeSession } from "@/store/sessionActions";
@@ -79,7 +78,7 @@ export default function ResultScreen() {
   const trick = row?.trick;
   const canRecord = !!row?.sessionId && !!trick && row.state === "ready";
   const offline = useOffline();
-  const wasOffline = useRef(offline);
+  const [savedRead, setSavedRead] = useState(false);
 
   useEffect(() => {
     if (!localId) return;
@@ -117,6 +116,7 @@ export default function ResultScreen() {
   useEffect(() => {
     const hit = completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]));
     if (hit) {
+      setSavedRead(false);
       setAnalysis(hit);
       setPhase("ready");
       setErrorKind(null);
@@ -139,8 +139,9 @@ export default function ResultScreen() {
         return;
       }
 
-      const res = await pollJob(clipId);
+      const { poll: res, saved } = await loadReview(currentUserId, clipId, offline);
       if (cancelled) return;
+      setSavedRead(saved);
       const poll = res.ok
         ? { ok: true as const, data: res.data }
         : { ok: false as const, errorKind: res.error.kind };
@@ -149,7 +150,7 @@ export default function ResultScreen() {
       setErrorKind(view.errorKind);
       if (view.analysis) {
         setAnalysis(view.analysis);
-        queryClient.setQueryData(["result", currentUserId, clipId], view.analysis);
+        if (!saved) queryClient.setQueryData(["result", currentUserId, clipId], view.analysis);
       }
       if (view.keepPolling) {
         timer = setTimeout(() => void tick(), jobPollDelayMs(Date.now() - started));
@@ -161,15 +162,7 @@ export default function ResultScreen() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [clipId, retryNonce, currentUserId]);
-
-  useEffect(() => {
-    if (wasOffline.current && !offline && phase === "failed" && errorKind === "offline") {
-      setPhase("loading");
-      setRetryNonce((n) => n + 1);
-    }
-    wasOffline.current = offline;
-  }, [offline, phase, errorKind]);
+  }, [clipId, retryNonce, currentUserId, offline]);
 
   useEffect(() => {
     if (phase === "ready" && currentUserId && analysis?.clipId === clipId) {
@@ -243,8 +236,13 @@ export default function ResultScreen() {
   return (
     <ScreenSafeArea>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: space.xl }}>
+        {savedRead && (
+          <Text style={{ ...textStyle.bodySm, color: color.textSecondary, padding: space.md }}>
+            Offline · Showing feedback saved on this phone.
+          </Text>
+        )}
         <MediaStage
-          uri={localFileExists === true && row ? row.localUri : analysis.videoPlaybackUrl ?? row?.localUri ?? null}
+          uri={localFileExists === true && row ? row.localUri : analysis.videoPlaybackUrl ?? (savedRead ? null : row?.localUri ?? null)}
           fileExists={localFileExists}
           playbackKey={playbackKey}
           accessibilityLabel={`${trick?.canonicalName ?? "Attempt"} footage`}

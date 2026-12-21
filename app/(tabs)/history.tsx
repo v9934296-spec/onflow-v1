@@ -18,6 +18,7 @@ import { useOffline } from "@/ui/hooks/useOffline";
 import { groupByTrick, historyEntries, type HistoryEntry } from "@/domain/history";
 import { isTerminal } from "@/domain/outbox";
 import { clipPage, readViewed, sessionLog, sessionPage } from "@/store/history";
+import { savedClips, savedSessions, savedRecap } from "@/store/offlineHistory";
 import { formatDuration } from "@/domain/attempts";
 
 const modes = ["Clips", "Sessions", "Tricks"] as const;
@@ -45,8 +46,13 @@ function ClipRow({ item }: { item: HistoryEntry }) {
 }
 
 function SessionRecap({ owner, id }: { owner: string; id: string }) {
-  const log = useQuery({ queryKey: ["sessionLog", owner, id], queryFn: () => sessionLog(owner, id) });
-  if (log.isError) return <Button label="Retry loading attempts" onPress={() => void log.refetch()} />;
+  const offline = useOffline();
+  const log = useQuery({
+    queryKey: ["sessionLog", owner, id], queryFn: () => sessionLog(owner, id), enabled: !offline,
+    initialData: () => savedRecap(owner, id), initialDataUpdatedAt: 0, staleTime: 0,
+  });
+  if (!log.data && offline) return <Text style={muted}>Connect to load this session’s attempts.</Text>;
+  if (log.isError && !log.data) return <Button label="Retry loading attempts" onPress={() => void log.refetch()} />;
   if (!log.data) return <Text style={muted}>Loading attempts…</Text>;
   if (!log.data.length) return <Text style={muted}>No synced outcomes in this session.</Text>;
   return (
@@ -92,12 +98,20 @@ function OwnedHistory({ owner }: { owner: string }) {
   });
   const clips = useInfiniteQuery({
     queryKey: ["clips", owner], initialPageParam: null as string | null,
+    initialData: () => {
+      const items = savedClips.read(owner);
+      return items ? { pages: [{ items, cursor: null }], pageParams: [null] } : undefined;
+    },
     queryFn: ({ pageParam }) => clipPage(owner, pageParam),
     getNextPageParam: (page) => page.cursor, enabled: focused && !offline && mode !== "Sessions",
     staleTime: 0,
   });
   const sessions = useInfiniteQuery({
     queryKey: ["sessions", owner], initialPageParam: null as string | null,
+    initialData: () => {
+      const items = savedSessions.read(owner);
+      return items ? { pages: [{ items, cursor: null }], pageParams: [null] } : undefined;
+    },
     queryFn: ({ pageParam }) => sessionPage(owner, pageParam),
     getNextPageParam: (page) => page.cursor, enabled: focused && !offline && mode === "Sessions",
     staleTime: 0,

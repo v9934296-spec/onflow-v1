@@ -84,6 +84,8 @@ describe("auth store", () => {
   it("drops projections immediately and clears private reads and attempt timers on sign-out", async () => {
     const { useAuthStore } = await import("../authStore");
     const { queryClient } = await import("../queryClient");
+    const { kv, kvUserKeys } = await import("../kv");
+    kv.set(kvUserKeys.history("u1", "reviews"), "saved");
     const { useSessionAttemptsStore } = await import("../sessionAttempts");
     useAuthStore.setState({ phase: "signed_in", userId: "u1" });
     useSessionAttemptsStore.setState({ userId: "u1", sessionId: "session" });
@@ -93,6 +95,7 @@ describe("auth store", () => {
     await exit;
     expect(useSessionAttemptsStore.getState().userId).toBeNull();
     expect(queryClient.getQueryData(["result", "clip"])).toBeUndefined();
+    expect(kv.get(kvUserKeys.history("u1", "reviews"))).toBeNull();
   });
 });
 

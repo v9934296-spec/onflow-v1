@@ -2,6 +2,7 @@ import { fail } from "../api/types";
 import { deleteAppleAccount, deleteAccount, exportAccount, fetchActivity, disableClipRetention } from "../api/endpoints";
 import { purgeOutboxForUser } from "./outbox";
 import { kv, kvUserKeys } from "./kv";
+import { clearOfflineHistory } from "./offlineHistory";
 import { useAuthStore } from "./authStore";
 
 /** Business actions belong in the store, never in the screens. */
@@ -51,26 +52,30 @@ async function eraseLocalAccount(userId: string) {
   try {
     await purgeOutboxForUser(userId);
   } finally {
-    // Erase all owner-scoped drafts even if an individual media file vanished.
-    for (const key of [
-      kvUserKeys.activeSessionId(userId),
-      kvUserKeys.activeSession(userId),
-      kvUserKeys.selectedTrick(userId),
-      kvUserKeys.recentTrickIds(userId),
-      kvUserKeys.trickUsage(userId),
-      kvUserKeys.pendingSessionEnd(userId),
-      kvUserKeys.pendingAttempts(userId),
-      kvUserKeys.pendingStarts(userId),
-      kvUserKeys.recoveryStarts(userId),
-      kvUserKeys.recoveryEnds(userId),
-      kvUserKeys.viewed(userId),
-      `onflow.recovery.attempts.${userId}`,
-      kvUserKeys.onboardingDraft(userId),
-      kvUserKeys.skaterProfile(userId),
-    ]) {
-      kv.delete(key);
+    try {
+      // Erase all owner-scoped drafts even if an individual media file vanished.
+      for (const key of [
+        kvUserKeys.activeSessionId(userId),
+        kvUserKeys.activeSession(userId),
+        kvUserKeys.selectedTrick(userId),
+        kvUserKeys.recentTrickIds(userId),
+        kvUserKeys.trickUsage(userId),
+        kvUserKeys.pendingSessionEnd(userId),
+        kvUserKeys.pendingAttempts(userId),
+        kvUserKeys.pendingStarts(userId),
+        kvUserKeys.recoveryStarts(userId),
+        kvUserKeys.recoveryEnds(userId),
+        kvUserKeys.viewed(userId),
+        `onflow.recovery.attempts.${userId}`,
+        kvUserKeys.onboardingDraft(userId),
+        kvUserKeys.skaterProfile(userId),
+      ]) {
+        kv.delete(key);
+      }
+      clearOfflineHistory(userId);
+    } finally {
+      if (useAuthStore.getState().userId === userId) await useAuthStore.getState().signOut();
     }
-    if (useAuthStore.getState().userId === userId) await useAuthStore.getState().signOut();
   }
 }
 
