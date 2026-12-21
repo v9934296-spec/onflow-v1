@@ -2,6 +2,11 @@ name: iOS native compile
 
 on:
   workflow_dispatch:
+    inputs:
+      smoke:
+        description: Start a standalone Release build and check sign-in twice on iPhone Simulator
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,7 +39,23 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.applesignin:0' OnFlow/OnFlow.entitlements)" = Default
       - name: Build OnFlow for the iOS simulator
         working-directory: ios
+        env:
+          CONFIGURATION: ${{ inputs.smoke && 'Release' || 'Debug' }}
         run: |
           xcodebuild -workspace OnFlow.xcworkspace -scheme OnFlow \
-            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -configuration "$CONFIGURATION" -derivedDataPath "$RUNNER_TEMP/onflow-build" -destination 'generic/platform=iOS Simulator' \
             -quiet ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: Check fresh launch and large-text relaunch
+        if: inputs.smoke
+        run: |
+          bash scripts/smoke-ios-simulator.sh \
+            "$RUNNER_TEMP/onflow-build/Build/Products/Release-iphonesimulator/OnFlow.app" \
+            "$RUNNER_TEMP/onflow-screens"
+      - name: Keep the signed-out screenshots for review
+        if: always() && inputs.smoke
+        uses: actions/upload-artifact@v4
+        with:
+          name: onflow-sign-in
+          path: ${{ runner.temp }}/onflow-screens/*.png
+          retention-days: 3
+          if-no-files-found: warn
