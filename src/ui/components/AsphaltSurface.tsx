@@ -17,7 +17,7 @@ export function AsphaltBackdrop({ opacity = 1 }: { opacity?: number }) {
         const { width, height } = event.nativeEvent.layout;
         setSize({ width, height });
       }}
-      style={[StyleSheet.absoluteFill, { backgroundColor: "#0C0C0D", opacity }]}
+      style={[StyleSheet.absoluteFill, { backgroundColor: "#0B0C0E", opacity }]}
     >
       {size.width > 0 && size.height > 0 ? (
         <Svg width={size.width} height={size.height}>
@@ -36,7 +36,7 @@ export function AsphaltBackdrop({ opacity = 1 }: { opacity?: number }) {
 
 export function AsphaltSurface({ children }: { children?: ReactNode }) {
   return (
-    <View style={{ flex: 1, backgroundColor: "#0C0C0D" }}>
+    <View style={{ flex: 1, backgroundColor: "#0B0C0E" }}>
       <AsphaltBackdrop />
       {children}
     </View>

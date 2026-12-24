@@ -1,18 +1,14 @@
 import { useEffect, type ReactNode } from "react";
-import { ActivityIndicator, AppState, View } from "react-native";
+import { ActivityIndicator, AppState, View, Pressable, Text } from "react-native";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { addRevokeListener } from "expo-apple-authentication";
 import { StatusBar } from "expo-status-bar";
 import { QueryClientProvider } from "@tanstack/react-query";
-import {
-  useFonts,
-  BebasNeue_400Regular,
-} from "@expo-google-fonts/bebas-neue";
-import {
-  Sora_400Regular,
-  Sora_600SemiBold,
-} from "@expo-google-fonts/sora";
-import { JetBrainsMono_400Regular } from "@expo-google-fonts/jetbrains-mono";
+import { useFonts } from "expo-font";
+import { BebasNeue_400Regular } from "@expo-google-fonts/bebas-neue/400Regular";
+import { Sora_400Regular } from "@expo-google-fonts/sora/400Regular";
+import { Sora_600SemiBold } from "@expo-google-fonts/sora/600SemiBold";
+import { JetBrainsMono_400Regular } from "@expo-google-fonts/jetbrains-mono/400Regular";
 import { queryClient } from "@/store/queryClient";
 import { useAuthStore } from "@/store/authStore";
 import { useBillingStore } from "@/store/billingStore";
@@ -69,8 +65,13 @@ function AuthGate({ children }: { children: ReactNode }) {
     const settle = () => {
       const current = useAuthStore.getState().userId;
       if (!current) return;
-      void reconcileOwnedWork(current);
+      void reconcileOwnedWork(current).catch(() => undefined);
     };
+    void import("@/store/sessionAttempts").then(({ useSessionAttemptsStore }) => {
+      if (userId && useAuthStore.getState().userId === userId) {
+        void useSessionAttemptsStore.getState().load(userId, null);
+      }
+    });
     settle();
     const revoke = addRevokeListener(() => void useAuthStore.getState().signOut());
     const sub = AppState.addEventListener("change", async (next) => {
@@ -86,7 +87,7 @@ function AuthGate({ children }: { children: ReactNode }) {
       sub.remove();
       stopNet();
     };
-  }, [phase, loadProfile]);
+  }, [phase, userId, loadProfile]);
 
   const route = resolveEntryRoute({ phase, profileStatus, completed });
 
@@ -116,14 +117,16 @@ function AuthGate({ children }: { children: ReactNode }) {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
+  const router = useRouter();
+  const account = useAuthStore((s) => s.userId);
+  const [fontsLoaded, fontError] = useFonts({
     BebasNeue_400Regular,
     Sora_400Regular,
     Sora_600SemiBold,
     JetBrainsMono_400Regular,
   });
 
-  if (!fontsLoaded) {
+  if (!fontsLoaded && !fontError) {
     return (
       <View style={{ flex: 1, backgroundColor: color.bg, alignItems: "center", justifyContent: "center" }}>
         <ActivityIndicator color={color.neon} />
@@ -135,8 +138,19 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <StatusBar style="light" />
       <AuthGate>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg } }}>
-          <Stack.Screen name="(tabs)" />
+        <Stack key={account ?? "guest"} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg } }}>
+          <Stack.Screen name="index" />
+          {["flow", "history", "profile", "dashboard"].map((name) => (
+            <Stack.Screen key={name} name={name} options={{
+              headerShown: true, title: "", headerTintColor: color.textPrimary, headerStyle: { backgroundColor: color.bg },
+              headerBackButtonDisplayMode: "minimal", headerRight: () => (
+                <Pressable accessibilityRole="button" style={{ minHeight: 48, justifyContent: "center" }}
+                  onPress={() => router.dismissTo("/capture")}>
+                  <Text style={{ fontSize: 16, color: color.amber }}>Camera</Text>
+                </Pressable>
+              ),
+            }} />
+          ))}
           <Stack.Screen name="(onboarding)" options={{ gestureEnabled: false }} />
           <Stack.Screen name="sign-in" />
           <Stack.Screen name="trick" />

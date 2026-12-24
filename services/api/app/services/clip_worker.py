@@ -9,6 +9,8 @@ Video first-pass is used for readability checks and container metrics.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+from app.services.canvas import retention_allowed, verify_frame
 import os
 import time
 from datetime import datetime, timezone
@@ -53,11 +55,9 @@ from app.services.landing_status import resolve_landed_status
 from app.services.line_matching import record_matching_line_attempts
 from app.services.session_grouping import resolve_session_id
 from app.services.stats_logic import (
-    build_attempt_compare_block,
     build_session_recap_payload,
-    fetch_prior_trick_stats,
 )
-from app.services.trick_registry import normalize_trick_name, resolve_trick
+from app.services.trick_registry import normalize_trick_name
 from app.services.video_first_pass import analyze_video_first_pass
 from app.services.video_signature import looks_like_video
 
@@ -144,48 +144,6 @@ async def _gemini_cache_set(
         )
     except Exception:
         pass
-
-
-def _maybe_attach_attempt_compare(
-    result: dict[str, Any],
-    *,
-    user_id: str,
-    job_id: str,
-    tricks_raw: list[Any],
-) -> None:
-    """
-    Same-user, same-trick compare vs up to 3 prior TrickStat rows. Non-fatal on failure.
-    """
-    try:
-        uid = (user_id or "").strip()
-        if not uid or not tricks_raw:
-            return
-        t0 = tricks_raw[0]
-        if not isinstance(t0, str) or not t0.strip():
-            return
-        from app.core.database import get_engine
-
-        tn = normalize_trick_name(t0)
-        entry = resolve_trick(t0)
-        t_display = entry.name if entry else t0.strip()
-        engine = get_engine()
-        with Session(engine) as session:
-            priors = fetch_prior_trick_stats(session, uid, tn, job_id)
-        if not priors:
-            return
-        latest_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        block = build_attempt_compare_block(
-            trick_display_name=t_display,
-            trick_name_normalized=tn,
-            job_id=job_id,
-            latest_result=result,
-            latest_created_at_iso=latest_iso,
-            previous_rows=priors,
-        )
-        if block and block.get("compare_available"):
-            result["attempt_compare"] = block
-    except Exception:
-        logger.warning("attempt_compare_not_attached", exc_info=True)
 
 
 def _maybe_attach_session_recap(
@@ -385,12 +343,6 @@ async def finalize_completed_clip_job(
         storage_key=storage_key or "",
         settings=settings,
     )
-    _maybe_attach_attempt_compare(
-        result,
-        user_id=effective_user_id,
-        job_id=job_id,
-        tricks_raw=tricks_list,
-    )
     _record_trick_stat(
         job_id=job_id,
         user_id=effective_user_id,
@@ -445,7 +397,9 @@ async def finalize_completed_clip_job(
         if effective_user_id:
             with Session(engine) as _s:
                 _u = _s.get(UserModel, effective_user_id)
-                _consented = bool(_u and _u.clip_retention_consent)
+                from app.models import ClipModel
+                _clip = _s.get(ClipModel, job_id)
+                _consented = retention_allowed(_u, _clip.created_at if _clip else job.created_at)
             if _consented:
                 retain_clip(
                     file_path=file_path,
@@ -642,7 +596,9 @@ async def run_clip_job(
                 )
                 cam = _replace(cam, notes=notes)
 
-            if not settings.analysis_providers_enabled:
+            insufficient = (first.get("review_readiness") not in ("usable", "limited")
+                            or first.get("motion_detected") is not True)
+            if not settings.analysis_providers_enabled or insufficient:
                 # Launch configuration: no Gemini / Twelve Labs call. Complete honestly
                 # with OpenCV checks only; finalize releases the quota (insufficient).
                 result = build_degraded_provider_failure_result(
@@ -651,7 +607,13 @@ async def run_clip_job(
                     pipeline_reason="analysis_provider_disabled",
                     provider_disabled=True,
                 )
-                logger.info("event=clip_job_completed_provider_disabled")
+                if insufficient and settings.analysis_providers_enabled:
+                    result.update(
+                        review_method="video_check",
+                        review_summary="We couldn't see enough movement for a review.",
+                        processing_notes=["Only the video check ran."],
+                    )
+                logger.info("event=clip_job_video_check_only")
                 await finalize_completed_clip_job(
                     job=job,
                     repo=repo,
@@ -678,6 +640,11 @@ async def run_clip_job(
             pack = build_tier_aware_prompt(cam, tier_norm)
 
             content_sha256 = str(meta.get("content_sha256") or "")
+            if content_sha256:
+                # Cached prompts also depend on owner, selected trick, stance and profile.
+                content_sha256 = hashlib.sha256(repr((
+                    user_id or job.user_id, content_sha256, pack.user_prompt, pack.system_prompt,
+                )).encode()).hexdigest()
             cached_analysis: GeminiClipAnalysis | None = None
             cached_analysis = await _gemini_cache_get(
                 content_sha256, tier_norm, includes_motion_window=pack.includes_motion_window
@@ -823,6 +790,12 @@ async def run_clip_job(
                 enrichment_model=enrichment_model,
                 review_model=review_model,
             )
+            try:
+                frame = await asyncio.to_thread(verify_frame, file_path, result, gemini.frame_observation)
+                if frame:
+                    result["frame_observation"] = frame
+            except Exception:
+                logger.warning("frame_unavailable", job_id=job_id, exc_info=True)
             await finalize_completed_clip_job(
                 job=job,
                 repo=repo,

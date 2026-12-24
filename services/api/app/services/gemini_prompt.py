@@ -24,6 +24,11 @@ from app.services.trick_registry import resolve_trick
 def get_response_schema_hint() -> str:
     """Exact schema shape embedded in the user prompt (aligned with schemas.gemini_analysis)."""
     return """{
+  "frame_observation": {
+    "event": "catch_air | catch_ground | feet_bolts | feet_center | shoulders_parallel | shoulders_open | both_on | front_off | back_off",
+    "view": "side_left | side_right | front | rear",
+    "at_ms": "integer milliseconds"
+  },
   "review_summary": "string",
   "strengths": ["string"],
   "improvement_areas": ["string"],
@@ -64,7 +69,7 @@ def get_response_schema_hint() -> str:
 }"""
 
 # Format: ISO date. Change only for semantic prompt edits.
-PROMPT_VERSION = "2026-12-09"
+PROMPT_VERSION = "2026-12-24"
 
 
 # System instructions for primary clip analysis.
@@ -350,6 +355,22 @@ Required output goals:
 4. Give actionable_cues the skater can apply on the next tries.
 5. Include observations tied to visible mechanics or movement.
 6. Include quality_signals only when there is enough visual evidence.
+Optional frame_observation: Only for one unambiguous visible event, stationary
+camera, full body, feet and deck in view. Supply integer at_ms from video start
+for the actual event frame, view (side_left or side_right for travel direction
+on screen, front or rear for head-on views), and event. Omit if uncertain,
+including about time. Include direct visible evidence for the matching signal.
+For a flip trick catch use timing: catch_air if caught in air or catch_ground
+if first caught at ground contact. For touchdown use board_control: feet_bolts
+for both feet over their bolt sets or feet_center for both between them.
+For a straight ollie takeoff use body_alignment: shoulders_parallel or
+shoulders_open relative to deck. For first wheel contact use landing_control:
+both_on for both feet on deck, front_off or back_off for a visible step off.
+Do not infer events from the final landing or prior attempts. Use concrete,
+literal visual language in evidence: which foot stepped off, whether both feet
+stayed on the deck, the position of both feet relative to the bolts, shoulder
+alignment relative to the board, or whether the catch was in the air or at ground
+contact. Do not include suggestions, measurements or scores in evidence.
 7. Include uncertainty_notes when visibility, angle, clip length, or board visibility limits confidence.
 8. Include processing_notes only when necessary and keep them factual.
 {em_block}

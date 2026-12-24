@@ -1,19 +1,20 @@
-import { useEffect, useRef, useState } from "react";
-import { Text, View, AppState } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Text, View, AppState, Pressable, ScrollView, StyleSheet } from "react-native";
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system";
 import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { attemptsForSession, mergeAttempts, nextAttemptNumber } from "@/domain/attempts";
-import { useSessionAttemptsStore } from "@/store/sessionAttempts";
+import { CameraTape } from "@/ui/components/CameraTape";
+import { startFreeSkateSession } from "@/store/sessionActions";
+import { inspectVideo } from "@/store/inspectVideo";
+import { OnFlowButton } from "@/ui/components/OnFlowButton";
 import { color, space, textStyle } from "@/ui/tokens";
 import { Button } from "@/ui/components/Button";
 import { RecordControl } from "@/ui/components/RecordControl";
 import { ErrorPanel } from "@/ui/components/States";
-import { Toast } from "@/ui/components/Toast";
 import { CameraScrims } from "@/ui/components/CameraScrims";
 import { AsphaltSurface } from "@/ui/components/AsphaltSurface";
 import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
@@ -35,8 +36,23 @@ export default function CaptureScreen() {
   const { import: importParam } = useLocalSearchParams<{ import?: string }>();
   const trick = useSessionStore((s) => s.trick);
   const session = useSessionStore((s) => s.session);
-  const confirmedAttempts = useSessionAttemptsStore((s) => s.confirmed);
-  const pendingAttempts = useSessionAttemptsStore((s) => s.pending);
+  const [focused, setFocused] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const hydrating = useSessionStore((s) => s.hydrating);
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => { setFocused(false); setCameraReady(false); };
+  }, []));
+  async function pickTrick(fromLibrary = false) {
+    if (starting || hydrating || picking.current || recordingInFlight.current) return;
+    setStarting(true);
+    try {
+      if (!session && !(await startFreeSkateSession()).ok) { setError("offline"); return; }
+      if (owner === useAuthStore.getState().userId) router.push(fromLibrary ? "/trick?import=1" : "/trick");
+    } catch { setError("unknown"); }
+    finally { setStarting(false); }
+  }
   const importLaunched = useRef(false);
   const camera = useRef<CameraView>(null);
   const startedAt = useRef<number | null>(null);
@@ -47,13 +63,16 @@ export default function CaptureScreen() {
   const picking = useRef(false);
   async function openLibrary() {
     if (picking.current || recordingInFlight.current) return;
+    if (!trick || !session) return pickTrick(true);
     picking.current = true;
+    setImporting(true);
     try {
       await pickLibrary(finish, setError);
     } catch {
       setError("clip_unreadable");
     } finally {
       picking.current = false;
+      setImporting(false);
     }
   }
 
@@ -68,7 +87,7 @@ export default function CaptureScreen() {
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<ErrorKind | null>(null);
   const [lowStorage, setLowStorage] = useState(false);
-  const [largeFile, setLargeFile] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useLeaveGuard(leaveDecision({ screen: "capture", recording }), () => undefined);
 
@@ -80,10 +99,10 @@ export default function CaptureScreen() {
 
   // Opened from IMPORT CLIP: go straight to the library, once.
   useEffect(() => {
-    if (importParam !== "1" || importLaunched.current) return;
+    if (hydrating || !focused || importParam !== "1" || importLaunched.current) return;
     importLaunched.current = true;
     void openLibrary();
-  }, [importParam]);
+  }, [importParam, hydrating, focused]);
 
   useEffect(() => {
     if (!recording) return;
@@ -99,7 +118,7 @@ export default function CaptureScreen() {
    * clip the server would reject. A clip that passes goes to review, where
    * the skater decides whether to keep it. Nothing uploads from this screen.
    */
-  async function finish(uri: string, durationSeconds: number, mediaKind: MediaKind) {
+  async function finish(uri: string, mediaKind: MediaKind) {
     const capturedAt = new Date(mediaKind === "recorded" ? startedAt.current ?? Date.now() : Date.now()).toISOString();
     const info = await FileSystem.getInfoAsync(uri, { size: true });
     if (!info.exists || !("size" in info) || typeof info.size !== "number" || info.size <= 0) {
@@ -107,17 +126,8 @@ export default function CaptureScreen() {
       return;
     }
     const sizeBytes = info.size;
-    if (sizeBytes > compressionContract.maxBytes * 0.8) setLargeFile(true);
     if (mediaKind !== "imported" && sizeBytes > compressionContract.maxBytes) {
       setError("clip_too_large");
-      return;
-    }
-    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
-      setError("clip_unreadable");
-      return;
-    }
-    if (durationSeconds > compressionContract.maxDurationSeconds) {
-      setError("clip_too_long");
       return;
     }
     if (!owner || useAuthStore.getState().userId !== owner) return;
@@ -125,8 +135,14 @@ export default function CaptureScreen() {
       setError("clip_unsupported_type");
       return;
     }
-    const take = { uri, durationSeconds, sizeBytes, mediaKind, capturedAt };
-    const takeId = stageReview(owner, take);
+    if (!session || !trick) { setError("session_missing"); return; }
+    const metadata = await inspectVideo(uri);
+    if (!metadata) { setError("clip_unreadable"); return; }
+    if (metadata.duration > compressionContract.maxDurationSeconds) { setError("clip_too_long"); return; }
+    const take = { uri, durationSeconds: metadata.duration, sizeBytes, mediaKind, capturedAt };
+    const takeId = await stageReview(owner, take, session, trick);
+    if (!takeId) { setError("low_storage"); return; }
+    if (useAuthStore.getState().userId !== owner) return;
     router.replace(`/review?take=${takeId}`);
   }
 
@@ -134,12 +150,16 @@ export default function CaptureScreen() {
     if (error || lowStorage || !permission?.granted || !microphone?.granted) setCameraReady(false);
   }, [error, lowStorage, permission?.granted, microphone?.granted]);
 
+  if (!focused || !owner) return <View style={{ flex: 1, backgroundColor: color.bg }} />;
+  const menu = <OnFlowButton label="Menu" size="compact" variant="secondary" disabled={recording || importing || starting}
+    onPress={() => router.push("/tools")} />;
+
   if (error) {
     return (
       <AsphaltSurface>
         <ScreenSafeArea style={{ justifyContent: "center" }}>
           <ErrorPanel kind={error} onPrimary={() => setError(null)} />
-          <Button label="Close" variant="secondary" onPress={() => router.back()} />
+          {menu}
         </ScreenSafeArea>
       </AsphaltSurface>
     );
@@ -148,7 +168,7 @@ export default function CaptureScreen() {
   if (!permission || !microphone) {
     return (
       <AsphaltSurface>
-        <View style={{ flex: 1 }} />
+        <Text style={{ ...textStyle.body, padding: space.xl, color: color.textPrimary }}>Checking camera access…</Text>
       </AsphaltSurface>
     );
   }
@@ -166,7 +186,10 @@ export default function CaptureScreen() {
     }
     return (
       <AsphaltSurface>
-        <ScreenSafeArea style={{ padding: space.xl, justifyContent: "center", gap: space.md }}>
+        <ScreenSafeArea>
+          <ScrollView contentContainerStyle={{ padding: space.xl, flexGrow: 1, justifyContent: "center", gap: space.md }}>
+          <Text style={{ ...textStyle.meta, color: color.amber }}>ONFLOW   /   01   FILM IT</Text>
+          <Text style={{ ...textStyle.slate, color: color.textPrimary }}>Frame the whole trick.</Text>
           <Text style={{ ...textStyle.body, color: color.textPrimary }}>
             OnFlow needs camera and microphone access to record your attempt with sound. You can also choose a video from your library.
           </Text>
@@ -178,11 +201,13 @@ export default function CaptureScreen() {
             <Button label="Allow recording" onPress={() => void authorize()} />
           )}
           <Button
+            loading={importing}
             label="Pick from library"
             variant="secondary"
             onPress={() => void openLibrary()}
           />
-          <Button label="Close" variant="secondary" onPress={() => router.back()} />
+          {menu}
+          </ScrollView>
         </ScreenSafeArea>
       </AsphaltSurface>
     );
@@ -192,7 +217,9 @@ export default function CaptureScreen() {
     return (
       <AsphaltSurface>
         <ScreenSafeArea style={{ justifyContent: "center" }}>
-          <ErrorPanel kind="low_storage" onPrimary={() => setLowStorage(false)} />
+          <ErrorPanel kind="low_storage" onPrimary={() => void FileSystem.getFreeDiskStorageAsync()
+            .then((bytes) => setLowStorage(bytes < LOW_STORAGE_BYTES)).catch(() => setError("low_storage"))} />
+          {menu}
           <Button
             label="Pick from library"
             variant="secondary"
@@ -202,12 +229,6 @@ export default function CaptureScreen() {
       </AsphaltSurface>
     );
   }
-
-  const overlayScale = { maxFontSizeMultiplier: 1.3 } as const;
-  const attemptNumber =
-    trick && session
-      ? nextAttemptNumber(attemptsForSession(mergeAttempts(confirmedAttempts, pendingAttempts), session.id), trick.trickId)
-      : null;
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
@@ -223,61 +244,38 @@ export default function CaptureScreen() {
       />
       <View pointerEvents="box-none" style={{ position: "absolute", inset: 0 }}>
         <CameraScrims />
-        <View
-          style={{
-            position: "absolute",
-            top: insets.top + space.md,
-            left: space.lg,
-            right: space.lg,
-            gap: space.sm,
-          }}
-        >
-          <Text {...overlayScale} style={{ ...textStyle.h2, color: color.textPrimary }}>
-            {trick?.canonicalName ?? "No trick"}
-          </Text>
-          {trick?.stance || trick?.direction ? (
-            <Text {...overlayScale} style={{ ...textStyle.mono, color: color.textPrimary }}>
-              {[trick.stance, trick.direction].filter(Boolean).join(" · ")}
+        <View style={[styles.top, { paddingTop: insets.top + space.xs }]}>
+          <View style={styles.line}>
+            <Text style={{ ...textStyle.h1, color: color.textPrimary }}>ONFLOW <Text style={{ color: color.amber }}>///</Text></Text>
+            <Text style={{ ...textStyle.meta, color: color.amber }}>{session ? "BATTLE MODE" : "01   FILM IT"}</Text>
+            {menu}
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Change trick, ${trick?.canonicalName ?? "none selected"}`}
+            disabled={recording || importing || hydrating || starting} onPress={() => void pickTrick()}
+            style={{ minHeight: 52, justifyContent: "center" }}>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={{ ...textStyle.hero, color: color.textPrimary }}>
+              {trick?.canonicalName ?? "Choose trick"}  <Text style={{ color: color.amber }}>⌄</Text>
             </Text>
-          ) : null}
-          {attemptNumber != null ? (
-            <Text
-              {...overlayScale}
-              accessibilityLabel={`Attempt ${attemptNumber}`}
-              style={{ ...textStyle.monoLg, color: color.neon }}
-            >
-              ATTEMPT {String(attemptNumber).padStart(2, "0")}
+            <Text style={{ ...textStyle.mono, color: color.textPrimary }}>
+              {[trick?.stance, trick?.direction].filter(Boolean).join("   /   ").toUpperCase() ||
+                (trick ? "SELECT STANCE TO COMPARE" : "KEEP YOUR FEET AND BOARD IN FRAME")}
             </Text>
-          ) : null}
-          <Text
-            {...overlayScale}
-            accessibilityLabel={`Elapsed ${Math.floor(elapsed)} seconds of ${compressionContract.maxDurationSeconds}`}
-            style={{ ...textStyle.mono, color: color.textPrimary }}
-          >
-            {formatElapsed(elapsed)} / {compressionContract.maxDurationSeconds}S · TAP TO{" "}
-            {recording ? "STOP" : "START"}
-          </Text>
+          </Pressable>
         </View>
-        <View
-          style={{
-            position: "absolute",
-            bottom: Math.max(insets.bottom, space.md) + space.sm,
-            left: 0,
-            right: 0,
-            alignItems: "center",
-            gap: space.md,
-            paddingHorizontal: space.lg,
-          }}
-        >
-          {largeFile ? (
-            <Toast body="This file is large. Over 100MB it won't upload." />
-          ) : null}
+        <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
+          {!recording && session && trick && owner &&
+            <ScrollView style={{ maxHeight: 168 }}><CameraTape owner={owner} session={session} trick={trick} /></ScrollView>}
+          {saving && <Text accessibilityLiveRegion="polite" style={{ ...textStyle.label, color: color.textPrimary }}>Saving your clip…</Text>}
+          <View style={styles.line}>
+            <OnFlowButton loading={importing} label="Library" size="compact" variant="quiet" disabled={recording || starting || hydrating}
+              onPress={() => void openLibrary()} style={{ flex: 1 }} />
           <RecordControl
-            recording={recording}
-            disabled={!cameraReady && !recording}
+            recording={recording && !saving}
+            disabled={saving || (!cameraReady || hydrating || starting || importing) && !recording}
             onPress={() => {
               void (async () => {
                 if (picking.current) return;
+                if (!session || !trick) return pickTrick();
                 if (!recordingInFlight.current) {
                   // Acquire synchronously; state updates can lag rapid taps.
                   recordingInFlight.current = true;
@@ -291,20 +289,16 @@ export default function CaptureScreen() {
                       maxFileSize: compressionContract.maxBytes,
                       codec: "avc1",
                     });
-                    const seconds = startedAt.current
-                      ? Math.min(
-                          compressionContract.maxDurationSeconds,
-                          Math.max(1, (Date.now() - startedAt.current) / 1000),
-                        )
-                      : compressionContract.maxDurationSeconds;
+                    setSaving(true);
                     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-                    if (clip?.uri) await finish(clip.uri, seconds, "recorded");
+                    if (clip?.uri) await finish(clip.uri, "recorded");
                     else setError("clip_unreadable");
                   } catch {
                     setError("clip_unreadable");
                   } finally {
                     startedAt.current = null;
                     recordingInFlight.current = false;
+                    setSaving(false);
                     setRecording(false);
                     setElapsed(0);
                   }
@@ -314,18 +308,22 @@ export default function CaptureScreen() {
               })();
             }}
           />
-          <Button label="Library" disabled={recording} variant="secondary" onPress={() => void openLibrary()} />
-          <Button
-            label="Close"
-            variant="secondary"
-            disabled={recording}
-            onPress={() => router.back()}
-          />
+            <View style={{ alignItems: "center", flex: 1 }}>
+              <Text style={{ ...textStyle.monoLg, color: recording ? color.red : color.textPrimary }}>{formatElapsed(elapsed)}</Text>
+              <Text style={{ ...textStyle.mono, color: color.textSecondary }}> / {compressionContract.maxDurationSeconds}S</Text>
+            </View>
+          </View>
         </View>
       </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  top: { paddingHorizontal: space.lg, gap: space.sm, paddingBottom: space.md, backgroundColor: "rgba(11,12,14,.46)" },
+  line: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm },
+  bottom: { position: "absolute", bottom: 0, left: 0, right: 0, paddingHorizontal: space.lg, gap: space.sm },
+});
 
 function formatElapsed(seconds: number): string {
   const whole = Math.floor(seconds);
@@ -335,7 +333,7 @@ function formatElapsed(seconds: number): string {
 }
 
 async function pickLibrary(
-  finish: (uri: string, durationSeconds: number, kind: MediaKind) => Promise<void>,
+  finish: (uri: string, kind: MediaKind) => Promise<void>,
   setError: (kind: ErrorKind) => void,
 ) {
   const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["videos"] });
@@ -345,14 +343,5 @@ async function pickLibrary(
     setError("clip_unsupported_type");
     return;
   }
-  if (asset.duration == null || !Number.isFinite(asset.duration) || asset.duration <= 0) {
-    setError("clip_unreadable");
-    return;
-  }
-  const duration = asset.duration / 1000;
-  if (duration > compressionContract.maxDurationSeconds) {
-    setError("clip_too_long");
-    return;
-  }
-  await finish(asset.uri, duration, "imported");
+  await finish(asset.uri, "imported");
 }

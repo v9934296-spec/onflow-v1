@@ -1,11 +1,11 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import * as FileSystem from "expo-file-system";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { attemptsForSession, mergeAttempts, nextAttemptNumber } from "@/domain/attempts";
+import { sameTrick } from "@/domain/canvas";
 import { leaveDecision } from "@/domain/leaveGuard";
-import type { AnalysisResult, AttemptOutcome, OutboxRow } from "@/domain/models";
+import type { AnalysisResult, AttemptOutcome } from "@/domain/models";
 import type { CatalogErrorKind } from "@/domain/outbox";
 import {
   completedResult,
@@ -22,15 +22,12 @@ import { recordOutcome } from "@/store/attempts";
 import { closeSession } from "@/store/sessionActions";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
 import { useSessionStore } from "@/store/sessionStore";
-import { AttemptRead } from "@/ui/components/AttemptRead";
-import { FeedbackRow } from "@/ui/components/FeedbackRow";
+import { Progression } from "@/ui/components/Progression";
+import { useClips } from "@/ui/hooks/useClips";
 import { ConfirmDialog } from "@/ui/components/Form";
-import { MediaStage } from "@/ui/components/MediaStage";
 import { OnFlowButton } from "@/ui/components/OnFlowButton";
 import { OnFlowDivider } from "@/ui/components/OnFlowDivider";
-import { OnFlowMeta } from "@/ui/components/OnFlowMeta";
 import { OutcomeSelector } from "@/ui/components/OutcomeSelector";
-import { ReadinessBanner } from "@/ui/components/ReadinessBanner";
 import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { ErrorPanel, Skeleton } from "@/ui/components/States";
 import { TrickSlate } from "@/ui/components/TrickSlate";
@@ -39,28 +36,19 @@ import { useOffline } from "@/ui/hooks/useOffline";
 import { outcomeCopy, outcomePrompt } from "@/ui/copy";
 import { color, space, textStyle } from "@/ui/tokens";
 
-/**
- * The read on one attempt.
- *
- * Hierarchy is footage → trick → what happened → mechanics → the skater's
- * call. The score sits near the bottom as one mono line, because a number a
- * model produced is not what the skater came here for, and the provider is
- * retained but never displayed (§11.4). Leaving without recording an outcome
- * is protected by one confirm; the outcome itself is authoritative and is
- * persisted before any request (truth rule 6).
- */
 export default function ResultScreen() {
   const { clipId, localId } = useLocalSearchParams<{ clipId: string; localId?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const currentUserId = useAuthStore((s) => s.userId);
+  const rows = useClips(currentUserId);
+  const row = rows.find((r) => r.localId === localId && r.clipId === clipId && r.state === "ready");
   const saveLock = useRef(false);
   const [saveError, setSaveError] = useState(false);
   const session = useSessionStore((s) => s.session);
-  const confirmed = useSessionAttemptsStore((s) => s.confirmed);
-  const pending = useSessionAttemptsStore((s) => s.pending);
+  const activeTrick = useSessionStore((s) => s.trick);
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(() =>
-    completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId])),
+    completedResult(row?.analysis ?? queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId])),
   );
   const [phase, setPhase] = useState<ResultLoadPhase>(analysis ? "ready" : "loading");
   const [errorKind, setErrorKind] = useState<CatalogErrorKind | null>(null);
@@ -71,7 +59,7 @@ export default function ResultScreen() {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [saving, setSaving] = useState(false);
   /** The outbox row this clip came from: its own trick, local file and recorded call. */
-  const [row, setRow] = useState<OutboxRow | null>(null);
+
   const [localFileExists, setLocalFileExists] = useState<boolean | null>(null);
   const [recorded, setRecorded] = useState(false);
   const delivery = useSessionAttemptsStore((s) => s.userId === currentUserId
@@ -86,7 +74,7 @@ export default function ResultScreen() {
     let cancelled = false;
     void getOutbox(localId).then((found) => {
       if (cancelled || !found || found.ownerUserId !== currentUserId || found.sealedUntil || found.clipId !== clipId) return;
-      setRow(found);
+      if (found.state !== "ready") return;
       if (delivery?.state === "dead") {
         setOutcome(null);
         setRecorded(false);
@@ -115,8 +103,8 @@ export default function ResultScreen() {
   }, [row?.localUri, playbackKey]);
 
   useEffect(() => {
-    const hit = completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]));
-    if (hit) {
+    const hit = completedResult(row?.analysis ?? queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]));
+    if (hit && hit.clipId === clipId) {
       setAnalysis(hit);
       setPhase("ready");
       setErrorKind(null);
@@ -161,7 +149,7 @@ export default function ResultScreen() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [clipId, retryNonce, currentUserId]);
+  }, [clipId, retryNonce, currentUserId, row?.analysis]);
 
   useEffect(() => {
     if (wasOffline.current && !offline && phase === "failed" && errorKind === "offline") {
@@ -184,16 +172,7 @@ export default function ResultScreen() {
   });
   useLeaveGuard(phase === "ready" ? resultLeave : "allow", () => setConfirmLeave(true));
 
-  // This clip's attempt number: the one being recorded now.
-  const attemptNumber = useMemo(() => {
-    if (recorded || !trick || !session || session.id !== row?.sessionId) return null;
-    return nextAttemptNumber(
-      attemptsForSession(mergeAttempts(confirmed, pending), session.id),
-      trick.trickId,
-    );
-  }, [recorded, trick, session, confirmed, pending, row]);
-
-  if (phase !== "ready" || !analysis) {
+  if (phase !== "ready" || !analysis || analysis.clipId !== clipId) {
     return (
       <ScreenSafeArea>
         {phase === "failed" && errorKind ? (
@@ -243,68 +222,14 @@ export default function ResultScreen() {
   return (
     <ScreenSafeArea>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: space.xl }}>
-        <MediaStage
-          uri={localFileExists === true && row ? row.localUri : analysis.videoPlaybackUrl ?? row?.localUri ?? null}
-          fileExists={localFileExists}
-          playbackKey={playbackKey}
-          accessibilityLabel={`${trick?.canonicalName ?? "Attempt"} footage`}
-          onRetry={() => setPlaybackKey((n) => n + 1)}
-        />
+        <Progression key={clipId + ":" + playbackKey} result={analysis} row={row} rows={rows}
+          exists={localFileExists} onRetry={() => setPlaybackKey((n) => n + 1)}
+          onFilm={() => void go("/capture")} />
 
         <TrickSlate
           name={trick?.canonicalName ?? analysis.calledTrick ?? "Attempt"}
           modifiers={[trick?.stance, trick?.direction]}
-          attempt={attemptNumber}
         />
-
-        {analysis.readiness && analysis.readiness !== "usable" ? (
-          <View style={{ paddingHorizontal: space.lg, paddingBottom: space.md }}>
-            <ReadinessBanner readiness={analysis.readiness} />
-          </View>
-        ) : null}
-
-        <OnFlowDivider weight="rule" />
-
-        <View style={{ paddingVertical: space.lg }}>
-          <AttemptRead
-            headline={analysis.primaryIssueLabel}
-            summary={analysis.reviewSummary}
-            cue={analysis.bestCue}
-          />
-        </View>
-
-        {analysis.mechanics.length > 0 ? (
-          <View>
-            <OnFlowDivider />
-            {analysis.mechanics.map((row) => (
-              <Fragment key={row.name}>
-                <FeedbackRow row={row} />
-                <OnFlowDivider />
-              </Fragment>
-            ))}
-          </View>
-        ) : null}
-
-        {analysis.uncertaintyNotes.length > 0 || analysis.processingNotes.length > 0 ? (
-          <View style={{ paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm }}>
-            {analysis.uncertaintyNotes.map((note) => (
-              <Text key={note} style={{ ...textStyle.bodySm, color: color.amber }}>
-                {note}
-              </Text>
-            ))}
-            {analysis.processingNotes.map((note) => (
-              <Text key={note} style={{ ...textStyle.bodySm, color: color.textTertiary }}>
-                {note}
-              </Text>
-            ))}
-          </View>
-        ) : null}
-
-        {analysis.score != null ? (
-          <View style={{ paddingHorizontal: space.lg, paddingVertical: space.md }}>
-            <OnFlowMeta items={[`Score ${analysis.score} / 10`]} font="monoLg" tone="alum" />
-          </View>
-        ) : null}
 
         <OnFlowDivider weight="rule" />
 
@@ -323,7 +248,7 @@ export default function ResultScreen() {
             </Text>
             <OutcomeSelector value={outcome} onChange={(next) => { if (!saving) setOutcome(next); }} />
             {outcome ? (
-              <OnFlowButton label="Save to History" disabled={saving} onPress={() => void go("/history")} />
+              <OnFlowButton label="Save my call" disabled={saving} onPress={() => void save()} />
             ) : null}
           </>
         ) : null}
@@ -353,7 +278,7 @@ export default function ResultScreen() {
         {session && row?.sessionId === session.id ? (
           <>
         <OnFlowButton
-          label="Next attempt"
+          label={sameTrick(trick, activeTrick) ? "Next attempt" : "Back to camera"}
           size="hero"
           haptic
           loading={saving}
@@ -405,6 +330,7 @@ export default function ResultScreen() {
           setConfirmEnd(false);
           void (async () => {
             if (!(await save())) return;
+            if (useSessionStore.getState().session?.id !== row?.sessionId) return;
             await closeSession();
             router.replace("/flow");
           })();
@@ -439,6 +365,8 @@ export default function ResultScreen() {
   }
 
   async function go(to: "/capture" | "/trick" | "/history"): Promise<void> {
-    if (await save()) router.replace(to);
+    if (!(await save())) return;
+    if (to === "/capture") router.dismissTo(to);
+    else router.replace(to);
   }
 }
