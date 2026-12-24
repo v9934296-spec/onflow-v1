@@ -95,7 +95,7 @@ it("separates recording from errors across the canvas", () => {
   expect(media.recording).not.toBe(color.red);
   expect(glow.record.shadowColor).toBe(media.recording);
   expect(scrim.bottom).toBe("rgba(11,12,14,0.88)");
-  for (const ink of [color.textPrimary, color.textSecondary, color.neon, color.amber]) {
+  for (const ink of [color.textPrimary, color.textSecondary, color.neon, color.amber, color.orange]) {
     expect(contrast(ink, color.surface)).toBeGreaterThanOrEqual(4.5);
   }
 });

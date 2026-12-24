@@ -25,6 +25,7 @@ import {
   resolveEntryRoute,
   resumeStep,
 } from "@/domain/skaterProfile";
+import { FlowMark } from "@/ui/components/FilmActions";
 import { color } from "@/ui/tokens";
 
 /**
@@ -108,7 +109,7 @@ function AuthGate({ children }: { children: ReactNode }) {
   if (route === "loading") {
     return (
       <View style={{ flex: 1, backgroundColor: color.bg, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator color={color.neon} />
+        <FlowMark size={84} /><ActivityIndicator color={color.orange} />
       </View>
     );
   }
@@ -126,7 +127,7 @@ export default function RootLayout() {
   if (!fontsLoaded) {
     return (
       <View style={{ flex: 1, backgroundColor: color.bg, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator color={color.neon} />
+        <FlowMark size={84} /><ActivityIndicator color={color.orange} />
       </View>
     );
   }
@@ -139,7 +140,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="(onboarding)" options={{ gestureEnabled: false }} />
           <Stack.Screen name="sign-in" />
-          <Stack.Screen name="trick" />
+          <Stack.Screen name="trick" options={{ presentation: "modal" }} />
           <Stack.Screen name="capture" options={{ gestureEnabled: false }} />
           <Stack.Screen name="review" options={{ gestureEnabled: false }} />
           <Stack.Screen name="analyzing" options={{ gestureEnabled: false }} />

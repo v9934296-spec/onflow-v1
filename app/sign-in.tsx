@@ -1,9 +1,10 @@
+import { FlowMark } from "@/ui/components/FilmActions";
 import { useState } from "react";
-import { Text } from "react-native";
+import { Text, View } from "react-native";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { color, space, textStyle } from "@/ui/tokens";
 import { ErrorPanel } from "@/ui/components/States";
-import { ScreenHero, ScreenSafeArea } from "@/ui/components/ScreenChrome";
+import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useAuthStore } from "@/store/authStore";
 
 export default function SignInScreen() {
@@ -15,11 +16,29 @@ export default function SignInScreen() {
       testID="sign-in-screen"
       style={{ padding: space.xxl, justifyContent: "center", gap: space.xl }}
     >
-      <ScreenHero kicker="OnFlow" title="ONFLOW">
-        <Text style={{ ...textStyle.body, color: color.textSecondary }}>
-          Sign in with Apple. Cancellation returns you here. Your footage stays on the account that filmed it.
+      <View style={{ alignItems: "center", gap: space.sm }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+          <FlowMark />
+          <Text
+            adjustsFontSizeToFit
+            numberOfLines={1}
+            style={{
+              ...textStyle.slate,
+              flexShrink: 1,
+              color: color.textPrimary,
+              transform: [{ skewX: "-10deg" }],
+            }}
+          >
+            ONFLOW
+          </Text>
+        </View>
+        <Text style={{ ...textStyle.meta, color: color.alum, textAlign: "center" }}>
+          SKATE · FILM · ANALYZE · PROGRESS
         </Text>
-      </ScreenHero>
+      </View>
+      <Text style={{ ...textStyle.body, color: color.textSecondary, textAlign: "center" }}>
+        Your footage stays with the account that filmed it.
+      </Text>
       {error ? <ErrorPanel kind="auth_expired" onPrimary={() => setError(false)} /> : null}
       <AppleAuthentication.AppleAuthenticationButton
         buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}

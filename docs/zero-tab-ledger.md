@@ -220,7 +220,7 @@ npm run typecheck, npx vitest run src/store/__tests__ plus connectivity, outbox 
 
 ## QA
 
-Commit QA@pending. Inspected the changed files and docs/physical-device-release-gate.md, package scripts and diff from 33f1525.
+Commit `281f3f5`. Inspected the changed files and docs/physical-device-release-gate.md, package scripts and diff from 33f1525.
 
 Changed app/(tabs)/flow.tsx, app/analyzing.tsx, app/capture.tsx, app/result.tsx, app/review.tsx, src/api/schemas/__tests__/optionalCoaching.test.ts, src/api/schemas/runtime.ts, src/domain/__tests__/coaching.test.ts, src/domain/__tests__/experience.test.ts, src/domain/__tests__/history.test.ts, src/domain/battle.ts, src/domain/coaching.ts, src/domain/delta.ts, src/domain/experience.ts, src/domain/instruments.ts, src/domain/milestone.ts, src/store/__tests__/captureContext.test.ts, src/store/__tests__/reconcile.test.ts, src/ui/components/AttemptRead.tsx, src/ui/components/BattleCue.tsx, src/ui/components/BreakthroughCard.tsx, src/ui/components/Canvas.tsx, src/ui/components/CoachingCanvas.tsx, src/ui/components/DeltaSync.tsx, src/ui/components/FilmActions.tsx.
 
@@ -234,3 +234,13 @@ Typecheck, lint, boundaries, release config, api:check, 223 Vitest tests and 531
 | OF-QA-004 Legacy UI retirement | Phase sequence | DEFERRED | Keep previous overview and unreferenced UI until native replacements verified. |
 | OF-QA-005 Full repository verification | Phase sequence | VERIFIED | All automated phase checks above. Installed native gate remains open. |
 | OF-QA-006 Final regression correction | Phase sequence | IMPLEMENTED | Fixed malformed optional coaching fallback, uncertainty, live pending counts and layout risks. |
+
+## iPhone reference follow-up
+
+Commit IOS@pending. Inspected the founder’s ten-screen reference image, changed files, Expo camera and video APIs, and the queued media path. Applies across UI through QA.
+
+Changed app/(tabs)/flow.tsx, app/(tabs)/history.tsx, app/(tabs)/profile.tsx, app/_layout.tsx, app/analyzing.tsx, app/capture.tsx, app/result.tsx, app/sign-in.tsx, app/trick.tsx, modules/onflow-video/ios/OnflowVideoModule.swift, src/domain/__tests__/experience.test.ts, src/domain/__tests__/history.test.ts, src/domain/battle.ts, src/domain/experience.ts, src/domain/history.ts, src/ui/components/AttemptRead.tsx, src/ui/components/BattleCue.tsx, src/ui/components/BreakthroughCard.tsx, src/ui/components/Button.tsx, src/ui/components/CameraAction.tsx, src/ui/components/ClipStill.tsx, src/ui/components/CoachingCanvas.tsx, src/ui/components/DeltaSync.tsx, src/ui/components/FilmActions.tsx, src/ui/components/FootagePlayer.tsx, src/ui/components/MediaStage.tsx, src/ui/components/OnFlowButton.tsx, src/ui/components/RecordControl.tsx, src/ui/components/SegmentedSelector.tsx, src/ui/components/StageList.tsx, src/ui/components/TrickRow.tsx, src/ui/tokens/__tests__/tokens.test.ts, src/ui/tokens/colors.ts.
+
+Prioritized iOS with the camera menu, red shutter, native trick sheet, tape filters, Battle Mode counts, progression cards and previous/current selectors. Added an optional local iOS still preview with ownership checks. See the release assessment for a screen-by-screen source review. The HTML and device rendering remain unavailable.
+
+`npm run verify:phase0` passed typecheck, lint, boundaries, release config, API schema and all 223 tests across 40 files. `CI=1 npm run bundle:ios -- --max-workers 2` exported the iOS JS bundle. Swift compilation, permissions, previews and playback require an iOS build and device.

@@ -5,7 +5,7 @@ import type { ComponentType } from "react";
 import type { AnalysisResult } from "@/domain/models";
 import { color, space, textStyle } from "../tokens";
 import { AttemptRead } from "./AttemptRead";
-import { StageLabel } from "./Canvas";
+
 import { OnFlowButton } from "./OnFlowButton";
 
 type CardProps = { item: Observation; primary: boolean };
@@ -34,8 +34,8 @@ const registry: Record<InstrumentId, ComponentType<CardProps>> = {
   ),
   MicroDrillCard: ({ item }) => (
     <View style={{ gap: space.sm, backgroundColor: color.surface, padding: space.lg }}>
-      <Text accessibilityRole="header" style={{ ...textStyle.earnedStage, color: color.neon }}>
-        Practice
+      <Text accessibilityRole="header" style={{ ...textStyle.earnedStage, color: color.orange }}>
+        Drill
       </Text>
       <Text style={{ ...textStyle.instruction, color: color.textPrimary }}>{item.drill}</Text>
     </View>
@@ -57,10 +57,8 @@ export function CoachingCanvas({ result, onFilm }: { result: AnalysisResult; onF
       </View>
     );
   return (
-    <View style={{ paddingVertical: space.lg, gap: space.md }}>
-      <View style={{ paddingHorizontal: space.lg }}>
-        <StageLabel>Understand it</StageLabel>
-      </View>
+    <View style={{paddingVertical:space.lg,marginHorizontal:space.lg,gap:space.md,backgroundColor:color.surface,
+      borderWidth:1,borderColor:color.hairline,borderRadius:12,overflow:"hidden"}}>
       {result.uncertaintyNotes.some((note) => note.trim()) && (
         <Text style={{ ...textStyle.instruction, color: color.amber, paddingHorizontal: space.lg }}>
           The review flagged uncertainty. Only visible observations are shown.

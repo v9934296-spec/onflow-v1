@@ -9,11 +9,12 @@ export function eligibility(
   comparable: boolean,
 ) {
   const completed = result?.status === "completed";
-  const understand = completed && observations(result).length > 0;
+  const evidence = completed ? observations(result) : [];
+  const understand = evidence.length > 0;
   return {
     film: true,
     understand,
-    measure: understand && result.readiness === "usable" && comparable,
+    measure: comparable && evidence.some((item) => !item.limited && item.target === "landing_control"),
     land: outcome === "landed",
     recovery: completed && !understand,
   };

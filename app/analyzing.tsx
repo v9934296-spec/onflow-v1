@@ -1,6 +1,7 @@
+import { FlowMark } from "@/ui/components/FilmActions";
 import { cancelOutbox } from "@/store/outbox";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, AppState, BackHandler, Text } from "react-native";
+import { ActivityIndicator, ScrollView, View, Alert, AppState, BackHandler, Text } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { color, space, textStyle } from "@/ui/tokens";
 import { Button } from "@/ui/components/Button";
@@ -329,47 +330,79 @@ function OwnedScreen() {
 
   return (
     <AsphaltSurface>
-      <ScreenSafeArea style={{ padding: space.xxl, justifyContent: "center", gap: space.lg }}>
-        <ScreenHeader kicker="Queue" title={phase} />
-        <StageList phase={phase} />
-        {phase === "UPLOADING" ? <UploadProgress fraction={fraction} /> : null}
-        {phase !== "UPLOADING" ? (
-          <Text style={{ ...textStyle.body, color: color.textSecondary }}>
-            {offline
-              ? "Saved on this phone. Retry when connected."
-              : slow
-                ? "Still reviewing. You can keep filming — this'll be in your History when it's done."
-                : "Reviewing the clip you called. This is not trick detection."}
-          </Text>
-        ) : null}
-        <Button label="Keep filming" variant="secondary" onPress={() => router.replace("/capture")} />
-        {row && userId && !isTerminal(row) && (
-          <Button
-            label="Remove from queue"
-            variant="secondary"
-            onPress={() => {
-              Alert.alert(
-                "Remove this clip?",
-                "This removes the local queue entry. An upload already sent may still finish.",
-                [
-                  { text: "Keep", style: "cancel" },
-                  {
-                    text: "Remove",
-                    style: "destructive",
-                    onPress: () => {
-                      if (useAuthStore.getState().userId !== userId) return;
-                      void cancelOutbox(row.localId, userId)
-                        .then(() => {
-                          if (useAuthStore.getState().userId === userId) router.replace("/history");
-                        })
-                        .catch(() => Alert.alert("Couldn’t remove clip", "Try again from Progression Tape."));
-                    },
-                  },
-                ],
-              );
+      <ScreenSafeArea>
+        <ScrollView
+          contentContainerStyle={{ flexGrow: 1, padding: space.xxl, justifyContent: "center", gap: space.xl }}
+        >
+          <View
+            style={{
+              alignSelf: "center",
+              borderRadius: 70,
+              width: 132,
+              height: 132,
+              justifyContent: "center",
+              alignItems: "center",
+              borderWidth: 6,
+              borderColor: color.hairlineHi,
             }}
-          />
-        )}
+          >
+            <FlowMark size={58} />
+            <ActivityIndicator accessibilityLabel={phase} color={color.orange} />
+          </View>
+          <Text
+            accessibilityRole="header"
+            style={{ ...textStyle.coachingCue, color: color.textPrimary, textAlign: "center" }}
+          >
+            {phase === "UPLOADING"
+              ? "Uploading attempt"
+              : phase === "QUEUED"
+                ? "Attempt queued"
+                : phase === "READY"
+                  ? "Review ready"
+                  : "Analyzing attempt"}
+          </Text>
+          <StageList phase={phase} state={row?.state} />
+          {phase === "UPLOADING" ? <UploadProgress fraction={fraction} /> : null}
+          {phase !== "UPLOADING" ? (
+            <Text style={{ ...textStyle.body, color: color.textSecondary }}>
+              {offline
+                ? "Saved on this phone. Retry when connected."
+                : slow
+                  ? "Still reviewing. You can keep filming — this'll be in your History when it's done."
+                  : "Reviewing the clip you called. This is not trick detection."}
+            </Text>
+          ) : null}
+          <Button label="Keep filming" variant="secondary" onPress={() => router.replace("/capture")} />
+          {row && userId && !isTerminal(row) && (
+            <Button
+              label="Remove from queue"
+              variant="secondary"
+              onPress={() => {
+                Alert.alert(
+                  "Remove this clip?",
+                  "This removes the local queue entry. An upload already sent may still finish.",
+                  [
+                    { text: "Keep", style: "cancel" },
+                    {
+                      text: "Remove",
+                      style: "destructive",
+                      onPress: () => {
+                        if (useAuthStore.getState().userId !== userId) return;
+                        void cancelOutbox(row.localId, userId)
+                          .then(() => {
+                            if (useAuthStore.getState().userId === userId) router.replace("/history");
+                          })
+                          .catch(() =>
+                            Alert.alert("Couldn’t remove clip", "Try again from Progression Tape."),
+                          );
+                      },
+                    },
+                  ],
+                );
+              }}
+            />
+          )}
+        </ScrollView>
       </ScreenSafeArea>
     </AsphaltSurface>
   );

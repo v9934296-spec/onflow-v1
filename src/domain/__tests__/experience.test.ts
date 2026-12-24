@@ -34,7 +34,15 @@ it("accepts a first make without a baseline, with a path back to film", () => {
 });
 
 it("revokes measurement independently from qualitative coaching", () => {
-  expect(resolveStage("measure", eligibility(read, null, true))).toBe("measure");
+  expect(resolveStage("measure", eligibility(read, null, true))).toBe("understand");
+  const landing = {
+    ...read,
+    mechanics: [
+      { ...read.mechanics[0]!, name: "landing_control", evidence: "Feet remain over the bolts on landing" },
+    ],
+  };
+  expect(resolveStage("measure", eligibility(landing, null, true))).toBe("measure");
+  expect(eligibility({ ...landing, uncertaintyNotes: ["Partly hidden"] }, null, true).measure).toBe(false);
   expect(resolveStage("measure", eligibility(read, null, false))).toBe("understand");
   expect(resolveStage("land", eligibility(read, "missed", true))).toBe("understand");
 });

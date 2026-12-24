@@ -53,6 +53,7 @@ it("merges server pages by identity and keeps the manual call and local route", 
   expect(entries.map((item) => item.id)).toEqual(["receipt", "old"]);
   expect(entries[0]).toMatchObject({ unread: false, href: "/result?clipId=receipt&localId=take" });
   expect(entries[0]?.details).toContain("missed");
+  expect(entries[0]?.call).toBe("missed");
   expect(entries[1]?.unread).toBe(true);
   expect(groupByTrick(entries)).toHaveLength(1);
 });
@@ -85,8 +86,10 @@ it("restores the latest eligible battle cue, scoped to owner, session, trick and
   const read = (rows: OutboxRow[]) => battle(rows, "owner", "s", local.trick!);
   expect(read([a]).cue).toBe(item.cue);
   expect(read([newer, a]).cue).toBeNull();
-  expect(read([{ ...newer, state: "analyzing" }, a])).toEqual({
+  expect(read([{ ...newer, state: "analyzing", outcome: null }, a])).toEqual({
     count: 2,
+    makes: 0,
+    misses: 1,
     pending: ["later"],
     cue: item.cue,
   });
@@ -118,6 +121,7 @@ it("keeps pending and failed clips without recycling an old observation", () => 
   expect(tape([{ ...local, coaching, outcome: "landed" }])[0]).toMatchObject({
     observation: "Limited · timing · Tail touches first",
     details: expect.stringContaining("landed"),
+    call: "landed",
   });
   for (const state of ["pending", "failed_permanent", "failed_retryable"] as const) {
     const entry = tape([{ ...local, state, coaching }])[0];

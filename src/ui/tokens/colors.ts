@@ -33,6 +33,8 @@ export const color = {
   neon: "#54FF00",
   /** Warning / uncertain. Closed by DOC-001; carries `limited` readiness. */
   amber: "#F5A623",
+  /** iOS actions and navigation. Green remains reserved for positive outcomes. */
+  orange: "#FF8018",
   /** Errors and destructive actions only. Never decorative. */
   red: "#FF3B3B",
   /** Outlines, technical labels, missed outcome. */

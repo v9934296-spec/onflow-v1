@@ -71,7 +71,7 @@ export function OnFlowButton({
 
   const background =
     variant === "primary"
-      ? color.neon
+      ? color.orange
       : variant === "destructive"
         ? color.red
         : "transparent";
@@ -79,7 +79,7 @@ export function OnFlowButton({
     variant === "primary" || variant === "destructive"
       ? color.bg
       : variant === "ghost"
-        ? color.neon
+        ? color.orange
         : variant === "quiet"
           ? color.alum
           : color.textPrimary;
@@ -105,7 +105,7 @@ export function OnFlowButton({
         }}
         style={{
           minHeight: height,
-          borderRadius: size === "compact" ? radius.xs : radius.sm,
+          borderRadius: size === "compact" ? radius.md : radius.lg,
           alignItems: "center",
           justifyContent: "center",
           paddingHorizontal: space(size),
@@ -118,10 +118,10 @@ export function OnFlowButton({
       >
         {loading ? (
           <ActivityIndicator color={foreground} />
-        ) : hard ? (
+        ) : hard || size === "primary" ? (
           <Text
             maxFontSizeMultiplier={1.6}
-            style={{ ...textStyle.h1, color: foreground, textAlign: "center" }}
+            style={{ ...(hard ? textStyle.h1 : textStyle.h2), color: foreground, textAlign: "center" }}
           >
             {label.toUpperCase()}
           </Text>

@@ -11,7 +11,6 @@ import {
   formatDuration,
   formatTimeOfDay,
   mergeAttempts,
-  nextAttemptNumber,
   trickTallies,
 } from "@/domain/attempts";
 import { useAuthStore } from "@/store/authStore";
@@ -24,7 +23,7 @@ import { AttemptLogRow, TrickTallyRow } from "@/ui/components/AttemptLog";
 import { ConfirmDialog } from "@/ui/components/Form";
 import { OnFlowButton } from "@/ui/components/OnFlowButton";
 import { OnFlowDivider } from "@/ui/components/OnFlowDivider";
-import { OnFlowHeader } from "@/ui/components/OnFlowHeader";
+
 import { OnFlowMeta } from "@/ui/components/OnFlowMeta";
 import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { SessionClock } from "@/ui/components/SessionClock";
@@ -67,7 +66,7 @@ export default function SessionScreen() {
   const offline = useOffline();
 
   const sessionId = session?.id ?? null;
-  const processing = clips.filter(row => row.sessionId === sessionId && !isTerminal(row)).length;
+  const processing = clips.filter((row) => row.sessionId === sessionId && !isTerminal(row)).length;
 
   useFocusEffect(
     useCallback(() => {
@@ -82,7 +81,6 @@ export default function SessionScreen() {
   );
   const tallies = useMemo(() => trickTallies(attempts), [attempts]);
   const pendingIds = useMemo(() => new Set(pending.map((row) => row.id)), [pending]);
-  const attemptNumber = trick ? nextAttemptNumber(attempts, trick.trickId) : null;
 
   if (hydrating) {
     return (
@@ -96,9 +94,16 @@ export default function SessionScreen() {
   if (!session) {
     return (
       <ScreenSafeArea>
-      <FilmActions />
-        <OnFlowHeader title="BATTLE MODE" meta={["No session open"]} />
-        <View style={{ flex: 1, justifyContent: "flex-end", paddingHorizontal: space.lg, paddingBottom: space.xl }}>
+        <FilmActions />
+
+        <View
+          style={{
+            flex: 1,
+            justifyContent: "flex-end",
+            paddingHorizontal: space.lg,
+            paddingBottom: space.xl,
+          }}
+        >
           <Text
             accessibilityRole="header"
             maxFontSizeMultiplier={dynamicTypeMaxScale.display}
@@ -106,7 +111,10 @@ export default function SessionScreen() {
           >
             NO SESSION.
           </Text>
-          <Text maxFontSizeMultiplier={dynamicTypeMaxScale.display} style={{ ...textStyle.slate, color: color.textPrimary }}>
+          <Text
+            maxFontSizeMultiplier={dynamicTypeMaxScale.display}
+            style={{ ...textStyle.slate, color: color.textPrimary }}
+          >
             GO SKATE.
           </Text>
         </View>
@@ -147,14 +155,10 @@ export default function SessionScreen() {
   return (
     <ScreenSafeArea>
       <FilmActions />
-      <OnFlowHeader
-        title="BATTLE MODE"
-        meta={[
-          "● Open",
-          processing > 0 ? `${processing} ${processing === 1 ? "clip" : "clips"} pending` : null,
-        ]}
-        right={<SessionClock startedAt={session.startedAt} />}
-      />
+      <View style={{ paddingHorizontal: space.lg, flexDirection: "row", justifyContent: "space-between" }}>
+        <OnFlowMeta items={["Session open"]} tone="alum" />
+        <SessionClock startedAt={session.startedAt} />
+      </View>
       <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm }}>
         <SyncStatus
           queue={queue}
@@ -177,7 +181,6 @@ export default function SessionScreen() {
           <TrickSlate
             name={trick.canonicalName}
             modifiers={[trick.stance, trick.direction]}
-            attempt={attemptNumber}
             onPress={() => router.push("/trick")}
             accessibilityHint="Opens the trick picker"
           />
@@ -189,7 +192,12 @@ export default function SessionScreen() {
           {trick ? (
             <>
               <BattleCue />
-              <OnFlowButton label="Film it" size="hero" haptic onPress={() => router.push("/capture")} />
+              <OnFlowButton
+                label="Film again"
+                size="primary"
+                haptic
+                onPress={() => router.push("/capture")}
+              />
               <OnFlowButton
                 label="Import clip"
                 variant="secondary"
@@ -252,7 +260,12 @@ export default function SessionScreen() {
           paddingBottom: Math.max(insets.bottom, space.sm),
         }}
       >
-        <OnFlowButton label="Change trick" size="compact" variant="secondary" onPress={() => router.push("/trick")} />
+        <OnFlowButton
+          label="Change trick"
+          size="compact"
+          variant="secondary"
+          onPress={() => router.push("/trick")}
+        />
         <OnFlowButton label="End session" size="compact" variant="quiet" onPress={() => setEndOpen(true)} />
       </View>
 

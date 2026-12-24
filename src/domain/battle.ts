@@ -30,6 +30,8 @@ export function battle(rows: readonly OutboxRow[], owner: string, session: strin
   const latest = clips.find((r) => r.state === "ready");
   return {
     count: clips.length,
+    makes: clips.filter(r => r.outcome === "landed").length,
+    misses: clips.filter(r => r.outcome === "missed").length,
     pending: clips.filter((r) => !isTerminal(r)).map((r) => r.localId),
     cue: latest ? (savedObservations(latest)[0]?.cue ?? null) : null,
   };

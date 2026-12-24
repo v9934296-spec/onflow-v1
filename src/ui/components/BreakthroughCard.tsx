@@ -8,9 +8,10 @@ export function BreakthroughCard({ milestone, pending }: { milestone: string | n
       accessibilityLiveRegion="polite"
       style={{ backgroundColor: color.surface, padding: space.lg, gap: space.sm }}
     >
-      <StageLabel>Land it</StageLabel>
-      <Text style={{ ...textStyle.coachingCue, color: color.textPrimary }}>Your call · Landed</Text>
+      <StageLabel>✓ Landed</StageLabel>
+      <Text style={{ ...textStyle.coachingCue, color: color.textPrimary }}>Your call</Text>
       {pending && <Text style={{ ...textStyle.evidence, color: color.amber }}>Pending sync</Text>}
+      {milestone && <Text accessibilityRole="header" style={{...textStyle.comparison,color:color.orange}}>Breakthrough</Text>}
       {milestone && <Text style={{ ...textStyle.instruction, color: color.textPrimary }}>{milestone}</Text>}
     </View>
   );

@@ -1,9 +1,9 @@
 import * as FileSystem from "expo-file-system";
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import type { selectBaseline } from "@/domain/delta";
 import { color, space, textStyle } from "../tokens";
-import { StageLabel } from "./Canvas";
+import { ClipStill } from "./ClipStill";
 import { OnFlowButton } from "./OnFlowButton";
 import { MediaStage } from "./MediaStage";
 
@@ -32,9 +32,34 @@ export function DeltaSync({ pair, close }: { pair: Pair; close: () => void }) {
   const rated = pair.change !== "indeterminate";
   return (
     <View style={{ gap: space.md }}>
-      <View style={{ paddingHorizontal: space.lg }}>
-        <StageLabel>Measure the shift</StageLabel>
-        <Text style={{ ...textStyle.comparison, color: color.textPrimary }}>Landing control</Text>
+      <View style={{ flexDirection: "row", paddingHorizontal: space.lg, gap: space.md }}>
+        {[pair.previous, pair.current].map((clip, i) => (
+          <Pressable
+            key={clip.localId}
+            accessibilityRole="button"
+            accessibilityState={{ selected: clip === row }}
+            onPress={() => setPrevious(i === 0)}
+            style={{
+              flex: 1,
+              alignItems: "center",
+              gap: space.sm,
+              minHeight: 48,
+              padding: space.sm,
+              backgroundColor: color.surface,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: row === clip ? color.orange : color.hairlineHi,
+            }}
+          >
+            <ClipStill localId={clip.localId} size={96} />
+            <Text style={{ ...textStyle.comparison, color: color.textPrimary }}>
+              {i === 0 ? "Previous" : "Current"}
+            </Text>
+            <Text style={{ ...textStyle.label, color: color.alum }}>
+              {new Date(clip.capturedAt).toLocaleDateString()}
+            </Text>
+          </Pressable>
+        ))}
       </View>
       <MediaStage
         key={row.localId}
@@ -45,12 +70,15 @@ export function DeltaSync({ pair, close }: { pair: Pair; close: () => void }) {
         onRetry={() => setRetry((n) => n + 1)}
       />
       <View style={{ paddingHorizontal: space.lg, gap: space.md }}>
+        <Text style={{ ...textStyle.comparison, color: color.orange }}>DeltaSync · Landing control</Text>
         {([true, false] as const).map((earlier) => {
           const item = earlier ? pair.before : pair.after;
           const time = earlier ? pair.previous.capturedAt : pair.current.capturedAt;
           return (
             <View key={item.clipId} style={{ gap: space.xs }}>
-              <Text style={{ ...textStyle.evidence, color: previous === earlier ? color.neon : color.alum }}>
+              <Text
+                style={{ ...textStyle.evidence, color: previous === earlier ? color.orange : color.alum }}
+              >
                 {earlier ? "Previous" : "Current"} · {new Date(time).toLocaleString()}
               </Text>
               <Text style={{ ...textStyle.instruction, color: color.textPrimary }}>{item.evidence}</Text>

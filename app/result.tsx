@@ -38,7 +38,7 @@ import { OutcomeSelector } from "@/ui/components/OutcomeSelector";
 import { ReadinessBanner } from "@/ui/components/ReadinessBanner";
 import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { ErrorPanel, Skeleton } from "@/ui/components/States";
-import { TrickSlate } from "@/ui/components/TrickSlate";
+import { BackTitle } from "@/ui/components/FilmActions";
 import { useLeaveGuard } from "@/ui/hooks/useLeaveGuard";
 import { useOffline } from "@/ui/hooks/useOffline";
 import { outcomeCopy, outcomePrompt } from "@/ui/copy";
@@ -273,6 +273,31 @@ function OwnedScreen() {
 
   return (
     <ScreenSafeArea>
+      <BackTitle
+        title={
+          comparing
+            ? "Measure the shift"
+            : landed
+              ? "Land it"
+              : stages.understand
+                ? "Understand it"
+                : "Review attempt"
+        }
+        back={() => {
+          if (comparing) {
+            setMeasure(false);
+            scroll.current?.scrollTo({ y: 0, animated: false });
+            return;
+          }
+          if (resultLeave === "block") return;
+          if (resultLeave === "confirm") {
+            setConfirmLeave(true);
+            return;
+          }
+          if (router.canGoBack()) router.back();
+          else router.replace("/");
+        }}
+      />
       <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: space.xl }}>
         {comparing && pair ? (
           <DeltaSync
@@ -284,22 +309,39 @@ function OwnedScreen() {
           />
         ) : (
           <>
-            <MediaStage
-              uri={
-                localFileExists === true && row
-                  ? row.localUri
-                  : (analysis.videoPlaybackUrl ?? row?.localUri ?? null)
-              }
-              fileExists={localFileExists}
-              playbackKey={playbackKey}
-              accessibilityLabel={`${trick?.canonicalName ?? "Attempt"} footage`}
-              onRetry={() => setPlaybackKey((n) => n + 1)}
-            />
-
-            <TrickSlate
-              name={trick?.canonicalName ?? analysis.calledTrick ?? "Attempt"}
-              modifiers={[trick?.stance, trick?.direction]}
-            />
+            <View
+              style={{
+                marginHorizontal: space.lg,
+                borderRadius: 12,
+                overflow: "hidden",
+                borderWidth: 1,
+                borderColor: color.hairlineHi,
+              }}
+            >
+              <MediaStage
+                uri={
+                  localFileExists === true && row
+                    ? row.localUri
+                    : (analysis.videoPlaybackUrl ?? row?.localUri ?? null)
+                }
+                fileExists={localFileExists}
+                playbackKey={playbackKey}
+                accessibilityLabel={`${trick?.canonicalName ?? "Attempt"} footage`}
+                onRetry={() => setPlaybackKey((n) => n + 1)}
+              />
+            </View>
+            <Text
+              style={{
+                ...textStyle.evidence,
+                color: color.alum,
+                marginHorizontal: space.lg,
+                paddingVertical: space.sm,
+              }}
+            >
+              {[trick?.canonicalName ?? analysis.calledTrick, trick?.stance, trick?.direction]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
 
             {landed && <BreakthroughCard pending={!!delivery} milestone={highlight} />}
             {analysis.readiness && analysis.readiness !== "usable" ? (
@@ -313,8 +355,8 @@ function OwnedScreen() {
             <CoachingCanvas result={analysis} onFilm={() => void go("/capture")} />
             {stages.measure ? (
               <OnFlowButton
-                label="Measure the shift"
-                variant="secondary"
+                label="Measure the shift →"
+                style={{ marginHorizontal: space.lg, marginVertical: space.sm }}
                 onPress={() => {
                   setMeasure(true);
                   scroll.current?.scrollTo({ y: 0, animated: false });
@@ -352,7 +394,7 @@ function OwnedScreen() {
             />
             {outcome ? (
               <OnFlowButton
-                label="Save my call"
+                label={outcome === "landed" ? "Land it →" : "Save miss"}
                 loading={saving}
                 onPress={() => {
                   void save().then((ok) => {
@@ -398,15 +440,21 @@ function OwnedScreen() {
         {session && row?.sessionId === session.id ? (
           <>
             <OnFlowButton
-              label={sameTrick(activeTrick, trick) ? "Next attempt" : "Return to camera"}
-              size="hero"
+              label={
+                sameTrick(activeTrick, trick)
+                  ? landed
+                    ? "Run it again"
+                    : "Next attempt"
+                  : "Return to camera"
+              }
+              size="primary"
               haptic
               loading={saving}
               onPress={() => void go("/capture")}
             />
-            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
               <OnFlowButton
-                label="Change trick"
+                label={landed ? "Next trick" : "Change trick"}
                 size="compact"
                 variant="secondary"
                 disabled={saving}

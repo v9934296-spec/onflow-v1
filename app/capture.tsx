@@ -1,3 +1,6 @@
+import { CameraAction } from "@/ui/components/CameraAction";
+import { useSkaterProfileStore } from "@/store/skaterProfileStore";
+import { Pressable } from "react-native";
 import { BattleCue } from "@/ui/components/BattleCue";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View, AppState } from "react-native";
@@ -81,6 +84,9 @@ function Film() {
     }
   }
   const importLaunched = useRef(false);
+  const naturalStance = useSkaterProfileStore((s) => s.profile?.naturalStance);
+  const [front, setFront] = useState(false);
+  const [torch, setTorch] = useState(false);
   const camera = useRef<CameraView>(null);
   const startedAt = useRef<number | null>(null);
   const recordingInFlight = useRef(false);
@@ -303,6 +309,9 @@ function Film() {
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <CameraView
+        key={front ? "front" : "back"}
+        facing={front ? "front" : "back"}
+        enableTorch={torch && !front}
         ref={camera}
         style={{ flex: 1 }}
         mode="video"
@@ -328,99 +337,194 @@ function Film() {
         <CameraScrims />
         <View
           style={{
-            marginHorizontal: space.md,
-            padding: space.sm,
-            gap: space.xs,
+            flexDirection: "row",
+            alignItems: "center",
+            paddingHorizontal: space.md,
+            gap: space.sm,
             backgroundColor: scrim.bottom,
           }}
         >
-          {!recording && <FilmActions />}
-          <StageLabel>Film it</StageLabel>
-          <Text numberOfLines={2} {...overlayScale} style={{ ...textStyle.h2, color: color.textPrimary }}>
-            {trick?.canonicalName ?? "Choose a trick"}
-          </Text>
-          {trick?.stance || trick?.direction ? (
-            <Text {...overlayScale} style={{ ...textStyle.mono, color: color.textPrimary }}>
-              {[trick.stance, trick.direction].filter(Boolean).join(" · ")}
+          {recording ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={{ ...textStyle.evidence, color: color.textPrimary }}
+            >
+              REC {formatElapsed(elapsed)} / {compressionContract.maxDurationSeconds}s
             </Text>
-          ) : null}
-          {!setup && (
+          ) : (
+            <FilmActions />
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Choose trick and stance"
+            disabled={recording || starting}
+            style={{ flex: 1, minHeight: 48, justifyContent: "center" }}
+            onPress={() => void chooseTrick()}
+          >
             <Text
               {...overlayScale}
-              accessibilityLabel={`Elapsed ${Math.floor(elapsed)} seconds of ${compressionContract.maxDurationSeconds}`}
-              style={{ ...textStyle.mono, color: color.textPrimary }}
+              numberOfLines={2}
+              style={{
+                ...textStyle.label,
+                color: color.textPrimary,
+                textAlign: "center",
+                padding: space.sm,
+                backgroundColor: color.surfaceAlt,
+                borderRadius: 12,
+                overflow: "hidden",
+              }}
             >
-              {formatElapsed(elapsed)} / {compressionContract.maxDurationSeconds}S · TAP TO{" "}
-              {recording ? "STOP • REC" : "START"}
+              {[trick?.direction, trick?.canonicalName ?? "Choose trick"].filter(Boolean).join(" ")}
+              {recording ? "" : "  ⌄"}
+            </Text>
+          </Pressable>
+          {!recording && (trick?.stance || naturalStance) && (
+            <Text
+              {...overlayScale}
+              style={{
+                ...textStyle.label,
+                color: color.textPrimary,
+                textTransform: "capitalize",
+                padding: space.sm,
+                backgroundColor: color.surfaceAlt,
+                borderRadius: 12,
+                overflow: "hidden",
+              }}
+            >
+              {trick?.stance ?? naturalStance}
             </Text>
           )}
+          <CameraAction
+            name="torch"
+            label={torch ? "Turn torch off" : "Turn torch on"}
+            selected={torch}
+            disabled={front || !cameraReady}
+            onPress={() => setTorch((v) => !v)}
+          />
         </View>
         <View
           style={{
             flexShrink: 1,
-            backgroundColor: scrim.bottom,
             paddingVertical: space.sm,
             alignItems: "center",
-            gap: space.md,
+            gap: space.sm,
             paddingHorizontal: space.lg,
           }}
         >
           {!recording && !setup && (
-            <ScrollView style={{ flexShrink: 1, maxHeight: 116 }}>
+            <ScrollView style={{ flexShrink: 1, maxHeight: 94 }}>
               <BattleCue compact />
             </ScrollView>
           )}
           {setup ?? (
             <>
-              <RecordControl
-                recording={recording}
-                disabled={!cameraReady && !recording}
-                onPress={() => {
-                  void (async () => {
-                    if (picking.current || choosing.current) return;
-                    if (!recordingInFlight.current) {
-                      // Acquire synchronously; state updates can lag rapid taps.
-                      discardRecording.current = false;
-                      recordingInFlight.current = true;
-                      setRecording(true);
-                      startedAt.current = Date.now();
-                      setElapsed(0);
-                      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-                      try {
-                        const clip = await camera.current?.recordAsync({
-                          maxDuration: compressionContract.maxDurationSeconds,
-                          maxFileSize: compressionContract.maxBytes,
-                          codec: "avc1",
-                        });
-                        const seconds = startedAt.current
-                          ? Math.min(
-                              compressionContract.maxDurationSeconds,
-                              Math.max(1, (Date.now() - startedAt.current) / 1000),
-                            )
-                          : compressionContract.maxDurationSeconds;
-                        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-                        if (discardRecording.current) {
-                          if (clip?.uri) await FileSystem.deleteAsync(clip.uri, { idempotent: true });
-                          return;
-                        }
-                        if (clip?.uri) await finish(clip.uri, seconds, "recorded");
-                        else setError("clip_unreadable");
-                      } catch {
-                        if (!discardRecording.current) setError("clip_unreadable");
-                      } finally {
-                        startedAt.current = null;
-                        recordingInFlight.current = false;
-                        setChecking(false);
-                        setRecording(false);
-                        setElapsed(0);
-                      }
-                      return;
-                    }
-                    camera.current?.stopRecording();
-                  })();
+              {!recording && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    backgroundColor: scrim.bottom,
+                    borderRadius: 32,
+                  }}
+                >
+                  <Text
+                    style={{
+                      ...textStyle.label,
+                      color: color.bg,
+                      backgroundColor: color.textPrimary,
+                      paddingVertical: space.sm,
+                      paddingHorizontal: space.lg,
+                      borderRadius: 24,
+                      overflow: "hidden",
+                    }}
+                  >
+                    Record
+                  </Text>
+                  <OnFlowButton
+                    size="compact"
+                    variant="quiet"
+                    label="Import"
+                    onPress={() => void openLibrary()}
+                  />
+                </View>
+              )}
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  alignSelf: "stretch",
+                  justifyContent: recording ? "center" : "space-around",
                 }}
-              />
-              {recording ? (
+              >
+                {!recording && (
+                  <CameraAction
+                    name="library"
+                    label="Choose video from library"
+                    onPress={() => void openLibrary()}
+                  />
+                )}
+                <RecordControl
+                  recording={recording}
+                  disabled={!cameraReady && !recording}
+                  onPress={() => {
+                    void (async () => {
+                      if (picking.current || choosing.current) return;
+                      if (!recordingInFlight.current) {
+                        // Acquire synchronously; state updates can lag rapid taps.
+                        discardRecording.current = false;
+                        recordingInFlight.current = true;
+                        setRecording(true);
+                        startedAt.current = Date.now();
+                        setElapsed(0);
+                        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+                        try {
+                          const clip = await camera.current?.recordAsync({
+                            maxDuration: compressionContract.maxDurationSeconds,
+                            maxFileSize: compressionContract.maxBytes,
+                            codec: "avc1",
+                          });
+                          const seconds = startedAt.current
+                            ? Math.min(
+                                compressionContract.maxDurationSeconds,
+                                Math.max(1, (Date.now() - startedAt.current) / 1000),
+                              )
+                            : compressionContract.maxDurationSeconds;
+                          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+                          if (discardRecording.current) {
+                            if (clip?.uri) await FileSystem.deleteAsync(clip.uri, { idempotent: true });
+                            return;
+                          }
+                          if (clip?.uri) await finish(clip.uri, seconds, "recorded");
+                          else setError("clip_unreadable");
+                        } catch {
+                          if (!discardRecording.current) setError("clip_unreadable");
+                        } finally {
+                          startedAt.current = null;
+                          recordingInFlight.current = false;
+                          setChecking(false);
+                          setRecording(false);
+                          setElapsed(0);
+                        }
+                        return;
+                      }
+                      camera.current?.stopRecording();
+                    })();
+                  }}
+                />
+                {!recording && (
+                  <CameraAction
+                    name="flip"
+                    label="Switch camera"
+                    onPress={() => {
+                      if (recordingInFlight.current || picking.current) return;
+                      setTorch(false);
+                      setCameraReady(false);
+                      setFront((v) => !v);
+                    }}
+                  />
+                )}
+              </View>
+              {recording && (
                 <Button
                   label="Cancel recording"
                   variant="secondary"
@@ -429,23 +533,6 @@ function Film() {
                     camera.current?.stopRecording();
                   }}
                 />
-              ) : (
-                <View
-                  style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, justifyContent: "center" }}
-                >
-                  <OnFlowButton
-                    label="Library"
-                    size="compact"
-                    variant="secondary"
-                    onPress={() => void openLibrary()}
-                  />
-                  <OnFlowButton
-                    label="Change trick"
-                    size="compact"
-                    variant="secondary"
-                    onPress={() => void chooseTrick()}
-                  />
-                </View>
               )}
             </>
           )}
