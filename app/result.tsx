@@ -1,3 +1,8 @@
+import { useOwnedRows } from "@/store/useOwnedRows";
+import { eligibility, resolveStage } from "@/domain/experience";
+import { observations } from "@/domain/coaching";
+import { selectBaseline } from "@/domain/delta";
+import { DeltaSync } from "@/ui/components/DeltaSync";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import * as FileSystem from "expo-file-system";
@@ -53,6 +58,8 @@ function OwnedScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const currentUserId = useAuthStore((s) => s.userId);
+  const rows = useOwnedRows();
+  const [measure, setMeasure] = useState(false);
   const saveLock = useRef(false);
   const [saveError, setSaveError] = useState(false);
   const session = useSessionStore((s) => s.session);
@@ -234,6 +241,10 @@ function OwnedScreen() {
     );
   }
 
+  const current = rows.find(r => r.localId === localId && r.clipId === analysis.clipId);
+  const pair = selectBaseline(rows, current ? { ...current, coaching: observations(analysis) } : null);
+  const stages = eligibility(analysis, recorded ? outcome : null, !!pair);
+  const comparing = measure && resolveStage("measure", stages) === "measure";
   const disagrees =
     recorded && analysis.engineLanded != null && analysis.engineLanded !== "unclear" &&
     outcome != null &&
@@ -242,6 +253,9 @@ function OwnedScreen() {
   return (
     <ScreenSafeArea>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: space.xl }}>
+        {comparing && pair ? (
+          <DeltaSync pair={pair} close={() => setMeasure(false)} />
+        ) : <>
         <MediaStage
           uri={localFileExists === true && row ? row.localUri : analysis.videoPlaybackUrl ?? row?.localUri ?? null}
           fileExists={localFileExists}
@@ -265,6 +279,14 @@ function OwnedScreen() {
         <OnFlowDivider weight="rule" />
 
         <CoachingCanvas result={analysis} onFilm={() => void go("/capture")} />
+        {stages.measure ? (
+          <OnFlowButton label="Measure the shift" variant="secondary" onPress={() => setMeasure(true)} />
+        ) : stages.understand ? (
+          <Text style={{ ...textStyle.body, color: color.alum, padding: space.lg }}>
+            To compare, film two clear landings with the same trick, stance and direction selected.
+          </Text>
+        ) : null}
+        </>}
 
         <OnFlowDivider weight="rule" />
 

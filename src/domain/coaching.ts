@@ -22,6 +22,8 @@ const prose = z.string().trim().min(4).max(400)
 
 export const observationSchema = z.object({
   clipId: z.string().min(1), target, evidence: prose, limited: z.boolean(),
+  rating: z.number().min(0).max(10).nullable().optional(),
+  model: z.string().trim().min(1).nullable().optional(),
   cue: prose.nullable(), drill: prose.nullable(),
 }).strict();
 export type Observation = z.infer<typeof observationSchema>;
@@ -41,6 +43,7 @@ export function observations(result: AnalysisResult): Observation[] {
       && terms[key.data].test(action.cue);
     const drill = supported && prose.safeParse(action.drill).success ? action.drill : null;
     items.push({ clipId: result.clipId, target: key.data, evidence: evidence.data, limited,
+      rating: limited ? null : row.score, model: result.providerModel?.trim() || null,
       cue: supported ? action.cue : null, drill });
   }
   return items.sort((a,b) => Number(b.target === result.target) - Number(a.target === result.target));

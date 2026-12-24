@@ -150,7 +150,7 @@ npm run typecheck and npx vitest run on history, upload, sessionIsolation and ou
 
 ## TAPE
 
-Commit TAPE@pending. Inspected the changed files and store/history, domain/outbox, app/result and MediaStage.
+Commit `596b1b6`. Inspected the changed files and store/history, domain/outbox, app/result and MediaStage.
 
 Changed app/(tabs)/history.tsx, src/domain/__tests__/history.test.ts, src/domain/history.ts.
 
@@ -163,3 +163,21 @@ npm run typecheck and npx vitest run on history and media passed (11).
 | OF-TAPE-003 Native Progression Tape | Phase sequence | IMPLEMENTED | Chronological tape with session/trick views and offline empty state. |
 | OF-TAPE-004 Historical attempt access | Phase sequence | IMPLEMENTED | Reuse owner-specific result links and missing playback recovery. Legacy clips require online result lookup. |
 | OF-TAPE-005 Tape verification | Phase sequence | VERIFIED | Tested merge, pending, failed, sealed, cancelled, empty and missing media. |
+
+## DELTA
+
+Commit DELTA@pending. Inspected the changed files and services/api/app/services/{stats_logic,trick_clip_compare}, schemas/clips, domain/mappers/score and MediaStage.
+
+Changed app/result.tsx, src/domain/__tests__/history.test.ts, src/domain/coaching.ts, src/domain/delta.ts, src/ui/components/DeltaSync.tsx.
+
+npm run typecheck and npx vitest run on history, coaching, experience passed (12).
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-DELTA-001 Comparison capability audit | OF-GEN-010 and OF-TAPE-005. | VERIFIED | Server summaries lack phase alignment. Restrict to landing_control and independent playback. |
+| OF-DELTA-002 Comparison eligibility | Phase sequence | VERIFIED | Require matching owner, trick, known stance, direction, phase evidence and distinct IDs. |
+| OF-DELTA-003 Baseline selection | Phase sequence | VERIFIED | Most recent earlier compatible local receipt by capture time. |
+| OF-DELTA-004 Comparison result contract | Phase sequence | IMPLEMENTED | Compare whole review ratings only for matching provider models. Otherwise indeterminate. Incompatible pairs excluded. No physical measurement claim. |
+| OF-DELTA-005 DeltaSync native component | Phase sequence | IMPLEMENTED | Independent playback with explicit references and media checks. No spatial or temporal alignment available. |
+| OF-DELTA-006 Measure the Shift screen | Phase sequence | IMPLEMENTED | Earned inline comparison, fallback guidance, back to coaching. |
+| OF-DELTA-007 Comparison regression tests | Phase sequence | VERIFIED | Tested ties, rating direction, missing evidence, incompatible context, same clip, non-favorable baseline and landing without improvement. |

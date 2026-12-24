@@ -1,3 +1,4 @@
+import { compare, selectBaseline } from "../delta";
 import { battle } from "../battle";
 import { expect, it } from "vitest";
 import { groupByTrick, historyEntries } from "../history";
@@ -59,4 +60,26 @@ it("keeps pending and failed clips without recycling an old observation", () => 
     expect(entry?.href).toContain("/analyzing");
     expect(entry?.observation).toBeUndefined();
   }
+});
+
+it("compares only matching landing reviews, regardless of outcome or direction of change", () => {
+  function take(id: string, day: number, rating: number | null, model = "same") {
+    return { ...local, localId:mintLocalId(id), clipId:mintClipId(id), capturedAt:`2026-01-0${day}T00:00:00Z`,
+      coaching:[{clipId:id, limited:false, target:"landing_control" as const, evidence:"Foot touches down", cue:null, drill:null, rating, model}] };
+  }
+  const a = take("a",1,4);
+  const b = take("b",2,7);
+  const c = take("c",3,6);
+  expect(compare(a,b)?.change).toBe("improved");
+  expect(compare(b,{...c,outcome:"landed"})?.change).toBe("worsened");
+  expect(compare(a,take("b",2,4))?.change).toBe("unchanged");
+  expect(compare(a,take("b",2,null))?.change).toBe("indeterminate");
+  expect(compare(a,take("b",2,8,"different"))?.change).toBe("indeterminate");
+  expect(selectBaseline([b,a],c)?.previous.clipId).toBe("b");
+  expect(selectBaseline([],c)).toBeNull();
+  for (const other of [b, {...a, coaching:[]}, {...a,ownerUserId:mintUserId("else")},
+    {...a, trick:{...a.trick!,stance:null}}, {...a,trick:{...a.trick!,direction:null}},
+    {...a,trick:{...a.trick!,trickId:mintTrickId("other")}},
+    {...a,coaching:[{...a.coaching[0]!,target:"balance" as const}]},
+    {...a,coaching:[{...a.coaching[0]!,limited:true}]}]) expect(compare(other,b)).toBeNull();
 });
