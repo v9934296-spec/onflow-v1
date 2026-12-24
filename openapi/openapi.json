@@ -3292,6 +3292,20 @@
       },
       "ClipInitiateUploadRequest": {
         "properties": {
+          "attempt_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1,
+                "pattern": "^[a-zA-Z0-9._-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Key"
+          },
           "direction": {
             "anyOf": [
               {
@@ -3437,6 +3451,16 @@
       },
       "ClipResultPayload": {
         "properties": {
+          "frame_observation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrameObservation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "schema_version": {
             "type": "integer",
             "minimum": 1.0,
@@ -4159,6 +4183,67 @@
           "tag_name"
         ],
         "title": "FeedUserResponse"
+      },
+      "FrameObservation": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "enum": [
+              "catch_air",
+              "catch_ground",
+              "feet_bolts",
+              "feet_center",
+              "shoulders_parallel",
+              "shoulders_open",
+              "both_on",
+              "front_off",
+              "back_off"
+            ],
+            "title": "Event"
+          },
+          "view": {
+            "type": "string",
+            "enum": [
+              "side_left",
+              "side_right",
+              "front",
+              "rear"
+            ],
+            "title": "View"
+          },
+          "at_ms": {
+            "type": "integer",
+            "exclusiveMaximum": 30000.0,
+            "minimum": 0.0,
+            "title": "At Ms"
+          },
+          "width": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Height"
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Source"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event",
+          "view",
+          "at_ms",
+          "width",
+          "height",
+          "source"
+        ],
+        "title": "FrameObservation"
       },
       "HTTPValidationError": {
         "properties": {

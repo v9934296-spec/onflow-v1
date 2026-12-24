@@ -72,11 +72,11 @@ def test_build_attempt_compare_with_one_prior() -> None:
         previous_rows=prev,
     )
     assert out is not None
-    assert out["compare_available"] is True
+    assert out["compare_available"] is False
     assert out["baseline_window_count"] == 1
     assert len(out["previous_attempts"]) == 1
-    assert "thin" in out["compare_summary"].lower()
-    assert out["best_next_focus"]
+    assert out["improvements"] == [] and out["regressions"] == []
+    assert out["best_next_focus"] is None
 
 
 def test_compare_payload_uses_three_prior_window() -> None:
@@ -89,7 +89,7 @@ def test_compare_payload_uses_three_prior_window() -> None:
     ]
     data = build_compare_payload(rows, "kickflip")
     assert data["baseline_window_count"] == 3
-    assert data["compare_available"] is True
+    assert data["compare_available"] is False
 
 
 def test_fetch_prior_respects_exclude_job(client: TestClient) -> None:

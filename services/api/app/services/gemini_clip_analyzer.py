@@ -31,11 +31,22 @@ from app.services.gemini_prompt import (
 
 logger = logging.getLogger(__name__)
 
+from app.schemas.canvas import EVENTS
+
 # JSON Schema for `GenerateContentConfig.response_schema` (API-enforced shape).
 # Older google-genai builds only allow `response_schema`; newer ones also accept `response_json_schema`.
 _GEMINI_CLIP_RESPONSE_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        "frame_observation": {
+            "type": "object",
+            "properties": {
+                "event": {"type": "string", "enum": list(EVENTS)},
+                "view": {"type": "string", "enum": ["side_left", "side_right", "front", "rear"]},
+                "at_ms": {"type": "integer", "minimum": 0, "maximum": 29999},
+            },
+            "required": ["event", "view", "at_ms"],
+        },
         "review_summary": {"type": "string"},
         "strengths": {"type": "array", "items": {"type": "string"}},
         "improvement_areas": {"type": "array", "items": {"type": "string"}},

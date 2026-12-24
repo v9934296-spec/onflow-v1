@@ -9,8 +9,7 @@ import { Button } from "@/ui/components/Button";
 import { SegmentedSelector } from "@/ui/components/SegmentedSelector";
 import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useAuthStore } from "@/store/authStore";
-import { drainRecoverable } from "@/store/upload";
-import { listOutboxForUser } from "@/store/outbox";
+import { useClips } from "@/ui/hooks/useClips";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
 import { useSessionStore } from "@/store/sessionStore";
 import { reconcileOwnedWork } from "@/store/reconcile";
@@ -36,7 +35,7 @@ function ClipRow({ item }: { item: HistoryEntry }) {
     <Pressable accessibilityRole={item.href ? "button" : undefined} disabled={!item.href}
       onPress={() => { if (item.href) router.push(item.href); }} style={itemStyle}>
       <Text style={{ ...textStyle.mono, color: item.unread ? color.neon : color.alum }}>
-        {item.unread ? "NEW · " : ""}{item.state.toUpperCase().replace(/_/g, " ")}
+        {item.unread ? "NEW · " : ""}{item.state === "review" ? "DRAFT · ON THIS PHONE" : item.state.toUpperCase().replace(/_/g, " ")}
       </Text>
       <Text style={{ ...textStyle.h2, color: color.textPrimary }}>{item.name}</Text>
       <Text style={muted}>{date(item.at)} · {item.details}</Text>
@@ -79,17 +78,7 @@ function OwnedHistory({ owner }: { owner: string }) {
     void useSessionAttemptsStore.getState().load(owner, useSessionStore.getState().session?.id ?? null);
     return () => setFocused(false);
   }, [owner]));
-  const local = useQuery({
-    queryKey: ["localHistory", owner], queryFn: async () => {
-      const rows = await listOutboxForUser(owner);
-      if (focused && !offline && rows.some((row) => !isTerminal(row))) {
-        void drainRecoverable(owner).catch(() => {});
-      }
-      return rows;
-    },
-    networkMode: "always", enabled: focused, staleTime: 0,
-    refetchInterval: (query) => focused && !offline && query.state.data?.some((row) => !isTerminal(row)) ? 5000 : false,
-  });
+  const local = useClips(owner);
   const clips = useInfiniteQuery({
     queryKey: ["clips", owner], initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => clipPage(owner, pageParam),
@@ -103,8 +92,8 @@ function OwnedHistory({ owner }: { owner: string }) {
     staleTime: 0,
   });
   const entries = useMemo(() => historyEntries(
-    local.data ?? [], clips.data?.pages.flatMap((p) => p.items) ?? [], queue, viewed,
-  ), [local.data, clips.data, queue, viewed]);
+    local, clips.data?.pages.flatMap((p) => p.items) ?? [], queue, viewed,
+  ), [local, clips.data, queue, viewed]);
   const list = mode === "Sessions" ? sessions : clips;
   const rows = useMemo(() => {
     if (mode === "Clips") return entries.map((item) => ({ kind: "clip" as const, item }));
@@ -118,13 +107,13 @@ function OwnedHistory({ owner }: { owner: string }) {
         data={rows}
         keyExtractor={(row) => row.kind + row.item.id}
         refreshing={list.isRefetching}
-        onRefresh={() => { void local.refetch(); if (!offline) void list.refetch(); }}
+        onRefresh={() => { if (!offline) void list.refetch(); }}
         ListHeaderComponent={<View style={{ gap: space.md }}>
-          <ScreenHeader kicker="Record" title="HISTORY" subtitle="Reopen a review or check a queued clip." />
-          <SyncStatus queue={queue} clipsQueued={local.data?.filter((row) => !isTerminal(row)).length ?? 0}
+          <ScreenHeader kicker="History" title="PROGRESSION TAPE" subtitle="Reopen a review or check a queued clip." />
+          <SyncStatus queue={queue} clipsQueued={local.filter((row) => row.state !== "review" && !isTerminal(row)).length}
             sessionEndPending={ends} offline={offline}
-            onRetry={() => void retryDead(owner).then(() => reconcileOwnedWork(owner)).then(() => local.refetch())}
-            onDismissDead={(key) => { dismissDead(owner, key); void local.refetch(); }} />
+            onRetry={() => void retryDead(owner).then(() => reconcileOwnedWork(owner))}
+            onDismissDead={(key) => { dismissDead(owner, key); }} />
           <SegmentedSelector options={modes} value={mode} accessibilityLabel="History view"
             onChange={(next) => { if (next) { setExpanded(null); setMode(next); } }} />
           {mode === "Tricks" && <Text style={muted}>Grouped by called trick across loaded clips.</Text>}

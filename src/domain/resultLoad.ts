@@ -58,6 +58,7 @@ export function interpretResultLoad(input: {
   }
 
   const job = input.poll.data;
+  if (job.clipId !== input.clipId) return { phase: "failed", analysis: null, errorKind: "contract_error", keepPolling: false };
   if (job.status === "completed") {
     return { phase: "ready", analysis: job, errorKind: null, keepPolling: false };
   }

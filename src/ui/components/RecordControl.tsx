@@ -1,4 +1,4 @@
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
 import { color, glow, media, touchTarget } from "../tokens";
 import { useReducedMotion } from "../hooks/useReducedMotion";
 import { pressFeedback } from "./pressFeedback";
@@ -41,7 +41,8 @@ export function RecordControl({
           minWidth: touchTarget.minimum,
           minHeight: touchTarget.minimum,
           borderRadius: 999,
-          backgroundColor: recording ? media.recording : color.neon,
+          backgroundColor: "rgba(11,12,14,.66)",
+          justifyContent: "center", alignItems: "center",
           borderWidth: 4,
           borderColor: color.textPrimary,
           opacity: disabled ? 0.4 : feedback.opacity,
@@ -49,6 +50,13 @@ export function RecordControl({
           ...(recording ? glow.record : null),
         };
       }}
-    />
+    >
+      <View style={{
+        width: recording ? 32 : touchTarget.captureControl - 18,
+        height: recording ? 32 : touchTarget.captureControl - 18,
+        borderRadius: recording ? 5 : 999,
+        backgroundColor: recording ? media.recording : color.textPrimary,
+      }} />
+    </Pressable>
   );
 }

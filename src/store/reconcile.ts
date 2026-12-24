@@ -3,7 +3,8 @@ import { ensureStarted, pendingStarts } from "./sessionStarts";
 import { useAuthStore } from "./authStore";
 import { retryPendingSessionEnd } from "./sessionActions";
 import { drainRecoverable } from "./upload";
-import { subscribeNetworkRestored } from "./net";
+import { AppState } from "react-native";
+import { isOffline, subscribeNetworkRestored } from "./net";
 
 /** Drain every owned queue: clips, outcomes, then a pending session end. */
 export async function reconcileOwnedWork(userId: string): Promise<void> {
@@ -19,7 +20,17 @@ export async function reconcileOwnedWork(userId: string): Promise<void> {
 
 export function subscribeReconcileTriggers(onTrigger: () => void): () => void {
   const stopNet = subscribeNetworkRestored(onTrigger);
+  // Advance due retries and poll submitted jobs even while the camera is active.
+  // Avoid forcing unrelated outcome retries (they have their own schedule).
+  let draining = false;
+  const timer = setInterval(() => {
+    const owner = useAuthStore.getState().userId;
+    if (!owner || draining || isOffline() || AppState.currentState !== "active") return;
+    draining = true;
+    void drainRecoverable(owner).catch(() => undefined).finally(() => { draining = false; });
+  }, 8000);
   return () => {
+    clearInterval(timer);
     stopNet();
   };
 }

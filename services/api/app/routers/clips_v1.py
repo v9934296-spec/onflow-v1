@@ -1,6 +1,8 @@
 """V1 clip upload endpoints (contracts §4) — separate from legacy /clips/jobs."""
 from __future__ import annotations
 
+import uuid
+from sqlalchemy.exc import IntegrityError
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -121,7 +123,9 @@ def initiate_clip_upload(
         db, user_id, body.session_id, captured_at=body.captured_at
     )
 
-    clip_id = new_clip_id()
+    # The existing primary key is also the concurrency barrier for lost replies.
+    clip_id = (str(uuid.uuid5(uuid.NAMESPACE_URL, f"onflow:{user_id}:{body.attempt_key}"))
+               if body.attempt_key else new_clip_id())
     storage_key = clip_storage_key(user_id, clip_id, body.content_type)
     storage = request.app.state.storage
     upload_url, expires_at = presigned_put_url(
@@ -151,8 +155,27 @@ def initiate_clip_upload(
         updated_at=now,
         captured_at=captured_at,
     )
-    db.add(clip)
-    db.commit()
+    def replay(prior: ClipModel) -> None:
+        fields = ("user_id", "session_id", "trick_id", "stance", "direction", "width_px",
+                  "height_px", "duration_seconds", "content_type", "size_bytes", "storage_key")
+        previous_time = as_utc(prior.captured_at) if prior.captured_at else None
+        if (prior.deleted_at or prior.upload_status not in ("pending", "failed") or previous_time != captured_at
+                or any(getattr(prior, k) != getattr(clip, k) for k in fields)):
+            raise HTTPException(status_code=409, detail="attempt_conflict")
+
+    prior = db.get(ClipModel, clip_id) if body.attempt_key else None
+    if prior:
+        replay(prior)
+    else:
+        db.add(clip)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            winner = db.get(ClipModel, clip_id)
+            if not body.attempt_key or not winner:
+                raise
+            replay(winner)
 
     return ClipInitiateUploadResponse(
         clip_id=clip_id,

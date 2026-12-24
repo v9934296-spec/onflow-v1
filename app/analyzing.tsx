@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
-import { AppState, BackHandler, Text } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { Alert, AppState, BackHandler, Text } from "react-native";
+import { cancelOutbox } from "@/store/outbox";
+import { useClips } from "@/ui/hooks/useClips";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { color, space, textStyle } from "@/ui/tokens";
 import { Button } from "@/ui/components/Button";
 import { StageList } from "@/ui/components/StageList";
@@ -14,10 +16,8 @@ import { recoverClipSession, type RecoveryChoice } from "@/store/recoverClipSess
 import { useOffline } from "@/ui/hooks/useOffline";
 import { useAuthStore } from "@/store/authStore";
 import { useBillingStore } from "@/store/billingStore";
-import { useTransfers, applyJobPoll, retryAfterSync, pollJob, retryOutboxRow, runOutboxRow } from "@/store/upload";
-import { queryClient } from "@/store/queryClient";
+import { useTransfers, retryAfterSync, retryOutboxRow, runOutboxRow } from "@/store/upload";
 import { backoffDue, analyzingFailureKind, analyzingPhase, isTerminal, progressFraction } from "@/domain/outbox";
-import type { AnalysisResult, OutboxRow } from "@/domain/models";
 import { asErrorKind, type ErrorKind } from "@/ui/copy/errors";
 
 export default function AnalyzingScreen() {
@@ -30,9 +30,8 @@ export default function AnalyzingScreen() {
   const [recovering, setRecovering] = useState(false);
   const [recoveryError, setRecoveryError] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [missing, setMissing] = useState(false);
-  const [row, setRow] = useState<OutboxRow | null>(null);
-  const [job, setJob] = useState<AnalysisResult | null>(null);
+  const row = useClips(userId).find((r) => r.localId === localId);
+  const missing = !row || row.state === "cancelled";
   const [slow, setSlow] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
 
@@ -41,106 +40,44 @@ export default function AnalyzingScreen() {
     return () => clearTimeout(t);
   }, [retryNonce]);
 
-  useEffect(() => {
-    if (!localId || !userId) { setMissing(true); return; }
-    setMissing(false);
-    setPaused(false);
-    let cancelled = false;
-    let delay = 2000;
-    const started = Date.now();
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
+  // The screen observes the durable pipeline. Only a focused screen may
+  // navigate, and leaving this screen never invalidates the running request.
+  useFocusEffect(useCallback(() => {
+    if (!localId || !userId) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = Date.now();
     const tick = async () => {
       const current = await getOutbox(localId);
-      if (cancelled || useAuthStore.getState().userId !== userId) return;
-      if (!current || current.state === "cancelled") { setMissing(true); return; }
-      setRow(current);
-
+      if (!active || !current || current.ownerUserId !== userId || current.state === "cancelled") return;
+      if (current.state === "review") { router.replace(`/review?take=${localId}`); return; }
       if (current.state === "ready" && current.clipId) {
         router.replace(`/result?clipId=${current.clipId}&localId=${localId}`);
         return;
       }
-
-      if (current.state === "failed_permanent") return;
-      if (current.state === "failed_retryable") {
-        if (offline) return;
-        if (backoffDue(current.nextRetryAt)) await runOutboxRow(localId);
-        if (cancelled) return;
+      if (isTerminal(current) || offline) return;
+      if (Date.now() - start > 300000) { setPaused(true); return; }
+      if (AppState.currentState === "active" && backoffDue(current.nextRetryAt)) {
+        void runOutboxRow(localId).catch(() => { if (active) setPaused(true); });
       }
-
-      if (
-        current.state === "pending" ||
-        current.state === "presigning" ||
-        current.state === "uploading" ||
-        current.state === "uploaded" ||
-        current.state === "requesting_analysis"
-      ) {
-        void runOutboxRow(localId);
-      }
-
-      if (current.clipId && current.state === "analyzing") {
-        const polled = await pollJob(current.clipId);
-        if (cancelled || useAuthStore.getState().userId !== userId) return;
-        if (!polled.ok && polled.error.retryAfterSeconds) {
-          delay = Math.max(delay, polled.error.retryAfterSeconds * 1000);
-        }
-        const settled = await applyJobPoll(current, polled);
-        if (cancelled || useAuthStore.getState().userId !== userId) return;
-        if (!settled) { setMissing(true); return; }
-        setRow(settled);
-        if (polled.ok) {
-          setJob(polled.data);
-          if (polled.data.status === "completed" && settled.state === "ready") {
-            queryClient.setQueryData(["result", userId, current.clipId], polled.data);
-          }
-        }
-      }
-
-      const latest = await getOutbox(localId);
-      if (cancelled) return;
-      if (latest) setRow(latest);
-      if (latest?.state === "ready" && latest.clipId) {
-        router.replace(`/result?clipId=${latest.clipId}&localId=${localId}`);
-        return;
-      }
-      if (latest && isTerminal(latest)) return;
-      if (latest?.state === "failed_retryable" && offline) return;
-      // Never report a failed review just because Gemini/queue is slow.
-
-      const elapsed = Date.now() - started;
-      if (elapsed >= 300_000 || delay > 300_000 - elapsed) {
-        setPaused(true);
-        return;
-      }
-      delay = Math.max(delay, elapsed > 30_000 ? 5_000 : 2_000);
-      timer = setTimeout(() => void tick().catch(() => { if (!cancelled) setPaused(true); }), delay);
+      timer = setTimeout(check, Date.now() - start > 30000 ? 5000 : 2000);
     };
-
-    void tick().catch(() => { if (!cancelled) setPaused(true); });
-    const app = AppState.addEventListener("change", (next) => {
-      if (next === "active" && timer) { clearTimeout(timer); timer = null; void tick().catch(() => { if (!cancelled) setPaused(true); }); }
-    });
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-      app.remove();
-    };
-  }, [localId, router, retryNonce, userId, offline]);
-
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      router.replace("/capture");
+    function check() { void tick().catch(() => { if (active) setPaused(true); }); }
+    setPaused(false);
+    check();
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      router.dismissTo("/capture");
       return true;
     });
-    return () => sub.remove();
-  }, [router]);
+    return () => { active = false; if (timer) clearTimeout(timer); back.remove(); };
+  }, [localId, router, retryNonce, userId, offline, row?.state]));
 
-  const phase = analyzingPhase(row?.state ?? "pending", job?.status ?? null);
+  const phase = analyzingPhase(row?.state ?? "pending", row?.jobPhase ?? null);
   const transfer = useTransfers((s) => localId ? s[localId] : undefined);
   const fraction = row && transfer && transfer.owner === userId
     ? progressFraction({ ...row, bytesUploaded: transfer.sent }) : null;
   const failureKind: ErrorKind = asErrorKind(
-    analyzingFailureKind(row?.errorKind ?? null, job?.failureReason ?? null),
+    analyzingFailureKind(row?.errorKind ?? null, null),
   );
 
   function onFailurePrimary() {
@@ -168,7 +105,6 @@ export default function AnalyzingScreen() {
       failureKind === "unknown"
     ) {
       if (!localId) return;
-      setJob(null);
       setSlow(false);
       void retryOutboxRow(localId).then(() => setRetryNonce((n) => n + 1));
       return;
@@ -183,13 +119,21 @@ export default function AnalyzingScreen() {
     try {
       const saved = await recoverClipSession(localId, choice);
       if (!saved) setRecoveryError(true);
-      setJob(null);
       setRetryNonce((n) => n + 1);
     } catch {
       setRecoveryError(true);
     } finally {
       setRecovering(false);
     }
+  }
+
+  if (offline && row && !isTerminal(row)) {
+    return <ScreenSafeArea style={{ padding: space.xl, justifyContent: "center", gap: space.lg }}>
+      <ScreenHeader kicker={row.trick?.canonicalName} title="Saved on this phone" />
+      <Text style={{ ...textStyle.bodyLg, color: color.textPrimary }}>We’ll resume when you’re connected. Keep skating.</Text>
+      <Button label="Keep filming" onPress={() => router.dismissTo("/capture")} />
+      <Button label="View tape" variant="secondary" onPress={() => router.replace("/history")} />
+    </ScreenSafeArea>;
   }
 
   if (missing || paused) {
@@ -254,10 +198,17 @@ export default function AnalyzingScreen() {
           <Text style={{ ...textStyle.body, color: color.textSecondary }}>
             {slow
               ? "Still reviewing. You can keep filming — this'll be in your History when it's done."
-              : "Reviewing the clip you called. This is not trick detection."}
+              : "Your clip is saved. You can keep filming while we review it."}
           </Text>
         ) : null}
-        <Button label="Keep filming" variant="secondary" onPress={() => router.replace("/capture")} />
+        <Button label="Keep filming" onPress={() => router.dismissTo("/capture")} />
+        {row && userId && <Button label="Cancel tracking" variant="secondary" onPress={() =>
+          Alert.alert("Stop this attempt?", "Stops local retries. If the server has already accepted this clip it may finish and count toward usage.", [
+            { text: "Keep going", style: "cancel" },
+            { text: "Stop", style: "destructive", onPress: () => {
+              void cancelOutbox(row.localId, userId).then(() => router.dismissTo("/capture"));
+            } },
+          ])} />}
       </ScreenSafeArea>
     </AsphaltSurface>
   );

@@ -17,7 +17,7 @@ vi.mock("expo-file-system", () => ({
       return uploadAsync();
     },
   })),
-  FileSystemSessionType: { FOREGROUND: 1 },
+  FileSystemSessionType: { FOREGROUND: 1, BACKGROUND: 0 },
   FileSystemUploadType: { BINARY_CONTENT: 0 },
 }));
 
@@ -83,6 +83,7 @@ beforeEach(() => {
   rows.clear();
   inspectVideo.mockResolvedValue({ width: 1280, height: 720, duration: 5.8 });
   vi.clearAllMocks();
+  api.fetchClipJob.mockReset();
 });
 
 describe("upload pipeline (v1 → services/api contract)", () => {
@@ -396,4 +397,33 @@ it("shows observed transfer bytes without treating a partial PUT as complete on 
   expect(seen).toEqual([1000]);
   expect(failed?.bytesUploaded).toBe(0);
   expect(useTransfers.getState()).toEqual({});
+});
+
+it("does not submit an unapproved take through a forged queue route", async () => {
+  rows.set("local-1", row({ state: "review" }));
+  expect((await runOutboxRow("local-1"))?.state).toBe("review");
+  expect(api.initiateUpload).not.toHaveBeenCalled();
+});
+
+it("uses the original stable key when an initiation reply was lost", async () => {
+  rows.set("local-1", row({ state: "presigning" }));
+  api.initiateUpload.mockResolvedValueOnce({ ok: false, error: { kind: "offline" } })
+    .mockResolvedValueOnce(initiated("clip-key"));
+  api.completeUpload.mockResolvedValueOnce({ ok: true, data: {} });
+  await runOutboxRow("local-1");
+  await retryOutboxRow("local-1");
+  expect(api.initiateUpload.mock.calls.map(([body]) => body.attemptKey)).toEqual(["local-1", "local-1"]);
+  expect(api.completeUpload).toHaveBeenCalledOnce();
+});
+
+it("honors job Retry-After without resubmitting a completed upload", async () => {
+  const now = Date.now();
+  rows.set("local-1", row({ state: "analyzing", clipId: mintClipId("submitted") }));
+  api.fetchClipJob.mockResolvedValueOnce({ ok: false, error: { kind: "rate_limited", status: 429, retryAfterSeconds: 90 } });
+  const next = await runOutboxRow("local-1");
+  expect(next?.state).toBe("analyzing");
+  expect(Date.parse(next!.nextRetryAt!)).toBeGreaterThanOrEqual(now + 90_000);
+  await runOutboxRow("local-1");
+  expect(api.fetchClipJob).toHaveBeenCalledOnce();
+  expect(api.completeUpload).not.toHaveBeenCalled();
 });
