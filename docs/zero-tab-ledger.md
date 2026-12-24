@@ -134,7 +134,7 @@ npm run typecheck and npx vitest run src/domain/__tests__/coaching.test.ts (4 pa
 
 ## BATTLE
 
-Commit BATTLE@pending. Inspected the changed files and store/sessionStore, sessionAttempts and domain/attempts.
+Commit `dfecaf1`. Inspected the changed files and store/sessionStore, sessionAttempts and domain/attempts.
 
 Changed app/(tabs)/flow.tsx, app/capture.tsx, src/domain/__tests__/history.test.ts, src/domain/battle.ts, src/domain/models.ts, src/store/outbox.ts, src/store/upload.ts, src/store/useOwnedRows.ts, src/ui/components/BattleCue.tsx.
 
@@ -147,3 +147,19 @@ npm run typecheck and npx vitest run on history, upload, sessionIsolation and ou
 | OF-BATTLE-003 Battle presentation | Phase sequence | IMPLEMENTED | Show real clip and pending counts. Session keeps manual attempt log separate. Film uses last matching cue. |
 | OF-BATTLE-004 Context restoration | Phase sequence | IMPLEMENTED | Observe durable writes, sort by capture time, clear on abstention. No cross-account or cross-session lookup. |
 | OF-BATTLE-005 Battle verification | Phase sequence | VERIFIED | Tested pending, ordering, seals, stance, account, session and wrong receipt. Device validation pending. |
+
+## TAPE
+
+Commit TAPE@pending. Inspected the changed files and store/history, domain/outbox, app/result and MediaStage.
+
+Changed app/(tabs)/history.tsx, src/domain/__tests__/history.test.ts, src/domain/history.ts.
+
+npm run typecheck and npx vitest run on history and media passed (11).
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-TAPE-001 History contract inspection | OF-BATTLE-005. | VERIFIED | Owner-scoped server pages, local rows, outcomes and pending records. |
+| OF-TAPE-002 Progression Tape data adapter | Phase sequence | VERIFIED | Merge by receipt and display only validated saved evidence. |
+| OF-TAPE-003 Native Progression Tape | Phase sequence | IMPLEMENTED | Chronological tape with session/trick views and offline empty state. |
+| OF-TAPE-004 Historical attempt access | Phase sequence | IMPLEMENTED | Reuse owner-specific result links and missing playback recovery. Legacy clips require online result lookup. |
+| OF-TAPE-005 Tape verification | Phase sequence | VERIFIED | Tested merge, pending, failed, sealed, cancelled, empty and missing media. |

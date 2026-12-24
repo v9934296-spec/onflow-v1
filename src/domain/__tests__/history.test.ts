@@ -46,3 +46,17 @@ it("restores the latest eligible battle cue, scoped to owner, session, trick and
     {...a,trick:{...a.trick!,stance:"Regular"}}, {...a,sealedUntil:1}, {...a,state:"cancelled"}]).count).toBe(0);
   expect(read([{...a,clipId:mintClipId("wrong")}]).cue).toBeNull();
 });
+
+it("keeps pending and failed clips without recycling an old observation", () => {
+  const coaching = [{ clipId:"receipt", target:"timing" as const, limited:true, evidence:"Tail touches first", cue:null, drill:null }];
+  const tape = (rows: OutboxRow[]) => historyEntries(rows, [], [], new Set());
+  expect(tape([])).toEqual([]);
+  expect(tape([{ ...local, coaching, outcome:"landed" }])[0]).toMatchObject({
+    observation:"Limited · timing · Tail touches first", details: expect.stringContaining("landed"),
+  });
+  for (const state of ["pending","failed_permanent","failed_retryable"] as const) {
+    const entry = tape([{ ...local, state, coaching }])[0];
+    expect(entry?.href).toContain("/analyzing");
+    expect(entry?.observation).toBeUndefined();
+  }
+});

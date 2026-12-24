@@ -1,3 +1,4 @@
+import { savedObservations } from "./battle";
 import type { AttemptQueueRow } from "./attemptQueue";
 import type { ClipHistoryItem, OutboxRow } from "./models";
 import { historyRowHref } from "./outbox";
@@ -9,6 +10,7 @@ export interface HistoryEntry {
   name: string;
   details: string;
   state: string;
+  observation?: string;
   unread: boolean;
   href: string | null;
 }
@@ -30,8 +32,11 @@ export function historyEntries(local: OutboxRow[], server: ClipHistoryItem[], qu
     const attempt = attempts.get(`clip-${row.localId}`);
     const outcome = attempt?.state === "dead" ? "Outcome not synced"
       : attempt ? `${attempt.attempt.outcome} · pending sync` : row.outcome;
+    const observation = savedObservations(row)[0];
     const id = row.clipId ?? row.localId;
     entries.set(id, {
+      observation: observation ? [observation.limited ? "Limited" : null, observation.target.replace(/_/g, " "),
+        observation.evidence].filter(Boolean).join(" · ") : undefined,
       id, at: row.capturedAt, trickId: row.trick?.trickId ?? null,
       name: row.trick?.canonicalName ?? "Untagged attempt", state: row.state,
       details: [row.trick?.stance, row.trick?.direction, outcome, `${Math.round(row.durationSeconds)}s`].filter(Boolean).join(" · "),

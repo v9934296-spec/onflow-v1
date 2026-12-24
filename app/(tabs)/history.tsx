@@ -41,6 +41,9 @@ function ClipRow({ item }: { item: HistoryEntry }) {
       </Text>
       <Text style={{ ...textStyle.h2, color: color.textPrimary }}>{item.name}</Text>
       <Text style={muted}>{date(item.at)} · {item.details}</Text>
+      {item.observation && <Text style={{ ...textStyle.instruction, color: color.textPrimary, marginTop: space.sm }}>
+        {item.observation}
+      </Text>}
     </Pressable>
   );
 }
@@ -122,7 +125,8 @@ function OwnedHistory({ owner }: { owner: string }) {
         refreshing={list.isRefetching}
         onRefresh={() => { void local.refetch(); if (!offline) void list.refetch(); }}
         ListHeaderComponent={<View style={{ gap: space.md }}>
-          <ScreenHeader kicker="Record" title="HISTORY" subtitle="Reopen a review or check a queued clip." />
+          <ScreenHeader kicker="Attempts" title="PROGRESSION TAPE" subtitle="Revisit your footage, coaching and recorded calls." />
+          {local.isError && <Button label="Retry loading saved clips" onPress={() => void local.refetch()} />}
           <SyncStatus queue={queue} clipsQueued={local.data?.filter((row) => !isTerminal(row)).length ?? 0}
             sessionEndPending={ends} offline={offline}
             onRetry={() => void retryDead(owner).then(() => reconcileOwnedWork(owner)).then(() => local.refetch())}
@@ -134,9 +138,9 @@ function OwnedHistory({ owner }: { owner: string }) {
             : list.isPending ? <Text style={muted}>Loading history…</Text> : null}
           {list.isError && !offline && <Button label="Retry History" onPress={() => void list.refetch()} />}
         </View>}
-        ListEmptyComponent={!offline && list.isSuccess
+        ListEmptyComponent={local.isSuccess && (offline || list.isSuccess)
           ? <EmptyState title={mode === "Sessions" ? "No sessions yet" : "No clips yet"}
-              body="Start a session and film a trick to build your history." /> : null}
+              body={offline ? "There are no entries available offline in this view." : "Start a session and film a trick to build your history."} /> : null}
         renderItem={({ item: row }) => {
           if (row.kind === "clip") return <ClipRow item={row.item} />;
           const open = expanded === row.item.id;
