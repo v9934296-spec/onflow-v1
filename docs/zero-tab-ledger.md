@@ -94,7 +94,7 @@ npm run typecheck and npx vitest run on resultLoad, captureContext, upload, owne
 
 ## COACH
 
-Commit COACH@pending. Inspected the changed files and services/api/app/{schemas/clips,schemas/gemini_analysis,services/clip_review_assembly,services/progression_memory}.py, MediaStage and api/endpoints.
+Commit `913eb0b`. Inspected the changed files and services/api/app/{schemas/clips,schemas/gemini_analysis,services/clip_review_assembly,services/progression_memory}.py, MediaStage and api/endpoints.
 
 Changed app/result.tsx, src/api/schemas/runtime.ts, src/domain/__tests__/coaching.test.ts, src/domain/__tests__/experience.test.ts, src/domain/coaching.ts, src/domain/experience.ts, src/domain/mappers/clipJob.ts, src/domain/models.ts, src/ui/components/CoachingCanvas.tsx.
 
@@ -110,3 +110,24 @@ npm run typecheck and npx vitest run on coaching, experience, resultLoad and tru
 | OF-COACH-006 EvidenceRecovery | Phase sequence | IMPLEMENTED | Offer specific limitations, framing guidance and return to film. |
 | OF-COACH-007 Understand It screen | Phase sequence | IMPLEMENTED | Replaced unqualified summary/score with the coaching canvas. |
 | OF-COACH-008 Coaching verification | Phase sequence | IMPLEMENTED | Tested eligibility and invalid inputs. Live analysis unavailable. |
+
+## GEN
+
+Commit GEN@pending. Inspected the changed files and domain/coaching, services/api/app/schemas/{clips,gemini_analysis}.py.
+
+Changed src/domain/__tests__/coaching.test.ts, src/domain/instruments.ts, src/ui/components/CoachingCanvas.tsx.
+
+npm run typecheck and npx vitest run src/domain/__tests__/coaching.test.ts (4 passed).
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-GEN-001 Typed component contract | OF-COACH-008. | VERIFIED | Versioned strict discriminated union containing references only. |
+| OF-GEN-002 Native component registry | Phase sequence | IMPLEMENTED | Typed native registry for eligible panels. No executable content. |
+| OF-GEN-003 Deterministic selection | Phase sequence | VERIFIED | Re-resolve against this job only. |
+| OF-GEN-004 PhaseTimeline | Phase sequence | BLOCKED | No verified phase sequence or timestamps in ClipResultPayload. Remains ineligible. |
+| OF-GEN-005 GripTapeMap | Phase sequence | BLOCKED | No board-space reference or foot landmarks. Remains ineligible. |
+| OF-GEN-006 AxisFrameLock | Phase sequence | BLOCKED | No body axis landmarks or spatial calibration. Remains ineligible. |
+| OF-GEN-007 StepOffAnalysis | Phase sequence | IMPLEMENTED | Explicit landing contact evidence only, no mental-state interpretation. |
+| OF-GEN-008 MicroDrillCard | Phase sequence | IMPLEMENTED | Use drill attached to the selected action only. |
+| OF-GEN-009 Evidence degradation | Phase sequence | VERIFIED | Remove drill on degradation, retain supported observations. |
+| OF-GEN-010 GenUI verification | Phase sequence | VERIFIED | Tested unknown ID, missing property, wrong version, wrong reference, measurement and fallback. |
