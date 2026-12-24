@@ -14,7 +14,11 @@ export async function reconcileOwnedWork(userId: string): Promise<void> {
   }
   await drainRecoverable(userId);
   if (useAuthStore.getState().userId !== userId) return;
-  await useSessionAttemptsStore.getState().flush(userId, { force: true });
+  const attempts = useSessionAttemptsStore.getState();
+  // The camera can be the first screen after restart. No dashboard mount
+  // is required to restore the signed-in owner's pending outcome queue.
+  if (attempts.userId !== userId) await attempts.load(userId, null);
+  else await attempts.flush(userId, { force: true });
   if (useAuthStore.getState().userId === userId) await retryPendingSessionEnd();
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { OnFlowButton } from "./OnFlowButton";
@@ -8,7 +8,7 @@ type Source = { uri: string; at: number };
 
 /** Two frozen frames first. No playback until the skater checks phase and
  * framing. A separate spatial check is required for a translucent overlay. */
-export function SyncedReplay({ previous, current }: { previous: Source; current: Source }) {
+export function SyncedReplay({ previous, current, children }: { previous: Source; current: Source; children: ReactNode }) {
   const a = useVideoPlayer(previous.uri, (p) => { p.muted = true; });
   const b = useVideoPlayer(current.uri, (p) => { p.muted = true; });
   const first = previous.at / 1000;
@@ -78,6 +78,7 @@ export function SyncedReplay({ previous, current }: { previous: Source; current:
       <Text style={body}>Check both frames. Only sync if they show the same moment in the trick.</Text>
       <OnFlowButton label="Same phase · Enable sync" variant="secondary" onPress={() => setAligned(true)} />
     </> : <>
+      {children}
       <OnFlowButton label={playing ? "Pause at event" : "Play in sync · ½ speed"} onPress={() => setPlaying(!playing)} />
       {!playing && <>
         {!ghost && <Text style={body}>Use ghost only if the camera stayed fixed and the skater lines up at the same scale and position.</Text>}

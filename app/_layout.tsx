@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { ActivityIndicator, AppState, View, Pressable, Text } from "react-native";
+import { ActivityIndicator, AppState, View } from "react-native";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { addRevokeListener } from "expo-apple-authentication";
 import { StatusBar } from "expo-status-bar";
@@ -21,6 +21,7 @@ import {
   resolveEntryRoute,
   resumeStep,
 } from "@/domain/skaterProfile";
+import { FlowMark } from "@/ui/components/FilmActions";
 import { color } from "@/ui/tokens";
 
 /**
@@ -109,7 +110,7 @@ function AuthGate({ children }: { children: ReactNode }) {
   if (route === "loading") {
     return (
       <View style={{ flex: 1, backgroundColor: color.bg, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator color={color.neon} />
+        <FlowMark size={84} /><ActivityIndicator color={color.orange} />
       </View>
     );
   }
@@ -117,7 +118,6 @@ function AuthGate({ children }: { children: ReactNode }) {
 }
 
 export default function RootLayout() {
-  const router = useRouter();
   const account = useAuthStore((s) => s.userId);
   const [fontsLoaded, fontError] = useFonts({
     BebasNeue_400Regular,
@@ -129,7 +129,7 @@ export default function RootLayout() {
   if (!fontsLoaded && !fontError) {
     return (
       <View style={{ flex: 1, backgroundColor: color.bg, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator color={color.neon} />
+        <FlowMark size={84} /><ActivityIndicator color={color.orange} />
       </View>
     );
   }
@@ -140,20 +140,9 @@ export default function RootLayout() {
       <AuthGate>
         <Stack key={account ?? "guest"} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg } }}>
           <Stack.Screen name="index" />
-          {["flow", "history", "profile", "dashboard"].map((name) => (
-            <Stack.Screen key={name} name={name} options={{
-              headerShown: true, title: "", headerTintColor: color.textPrimary, headerStyle: { backgroundColor: color.bg },
-              headerBackButtonDisplayMode: "minimal", headerRight: () => (
-                <Pressable accessibilityRole="button" style={{ minHeight: 48, justifyContent: "center" }}
-                  onPress={() => router.dismissTo("/capture")}>
-                  <Text style={{ fontSize: 16, color: color.amber }}>Camera</Text>
-                </Pressable>
-              ),
-            }} />
-          ))}
           <Stack.Screen name="(onboarding)" options={{ gestureEnabled: false }} />
           <Stack.Screen name="sign-in" />
-          <Stack.Screen name="trick" />
+          <Stack.Screen name="trick" options={{ presentation: "modal" }} />
           <Stack.Screen name="capture" options={{ gestureEnabled: false }} />
           <Stack.Screen name="review" options={{ gestureEnabled: false }} />
           <Stack.Screen name="analyzing" options={{ gestureEnabled: false }} />

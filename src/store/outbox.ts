@@ -1,3 +1,5 @@
+import { observations } from "../domain/coaching";
+import type { AnalysisResult } from "../domain/models";
 import { stopUploads } from "./nativeTransfers";
 import { isTerminal } from "../domain/outbox";
 import { mintLocalId } from "../domain/mappers/ids";
@@ -25,8 +27,12 @@ export function getDraft(id?: string, owner?: string | null) {
   return row && row.ownerUserId === owner && row.state === "review" && row.sealedUntil == null ? row : null;
 }
 
+let revision = 0;
+export const outboxRevision = () => revision;
+
 function persist(): void {
   kv.set(kvKeys.outbox, JSON.stringify([...rows.values()]));
+  revision++;
   for (const notify of listeners) notify();
 }
 
@@ -109,8 +115,11 @@ export async function getOutbox(localId: string): Promise<OutboxRow | null> {
 }
 
 export async function listOutboxForUser(userId: string): Promise<OutboxRow[]> {
-  ensureHydrated();
-  return [...rows.values()].filter((row) => row.ownerUserId === userId && row.sealedUntil == null);
+  return ownedRows(userId);
+}
+
+export function ownedRows(userId: string): OutboxRow[] {
+  return ownedSnapshot(userId);
 }
 
 export async function listRecoverable(userId: string): Promise<OutboxRow[]> {
@@ -218,4 +227,24 @@ export function newLocalId(): LocalId {
 export function resetOutboxStoreForTests(): void {
   rows.clear();
   hydrated = false;
+}
+
+// Reopening an older review can add evidence or withdraw it. Always use the
+// latest owned row so outcome delivery and sealing cannot be rolled back.
+export function refreshCoaching(owner: string, localId: string, result: AnalysisResult) {
+  ensureHydrated();
+  const row = rows.get(localId);
+  if (!row || row.ownerUserId !== owner || row.sealedUntil != null || row.state !== "ready"
+    || row.clipId !== result.clipId || result.status !== "completed") return;
+  const coaching = observations(result);
+  const analysis = { ...result, videoPlaybackUrl: null, thumbnailUrl: null };
+  if (JSON.stringify(row.coaching) === JSON.stringify(coaching) &&
+      JSON.stringify(row.analysis) === JSON.stringify(analysis)) return;
+  rows.set(localId, { ...row, coaching, analysis });
+  try {
+    persist();
+  } catch (error) {
+    rows.set(localId, row);
+    throw error;
+  }
 }

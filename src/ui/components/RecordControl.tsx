@@ -41,8 +41,9 @@ export function RecordControl({
           minWidth: touchTarget.minimum,
           minHeight: touchTarget.minimum,
           borderRadius: 999,
-          backgroundColor: "rgba(11,12,14,.66)",
-          justifyContent: "center", alignItems: "center",
+          backgroundColor: color.bg,
+          alignItems: "center",
+          justifyContent: "center",
           borderWidth: 4,
           borderColor: color.textPrimary,
           opacity: disabled ? 0.4 : feedback.opacity,
@@ -51,12 +52,14 @@ export function RecordControl({
         };
       }}
     >
-      <View style={{
-        width: recording ? 32 : touchTarget.captureControl - 18,
-        height: recording ? 32 : touchTarget.captureControl - 18,
-        borderRadius: recording ? 5 : 999,
-        backgroundColor: recording ? media.recording : color.textPrimary,
-      }} />
+      <View
+        style={{
+          width: recording ? 32 : 58,
+          height: recording ? 32 : 58,
+          borderRadius: recording ? 6 : 29,
+          backgroundColor: media.recording,
+        }}
+      />
     </Pressable>
   );
 }

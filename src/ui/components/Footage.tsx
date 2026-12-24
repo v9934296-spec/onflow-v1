@@ -1,5 +1,5 @@
 import { Image, Text, View } from "react-native";
-import { color, radius, space, textStyle } from "../tokens";
+import { color, radius, scrim, space, textStyle } from "../tokens";
 
 /**
  * Media treatment. Footage is the hero: it sits edge-to-edge, letterboxed
@@ -75,7 +75,7 @@ export function FootageThumbnail({
             bottom: 0,
             paddingHorizontal: space.xs,
             paddingVertical: 2,
-            backgroundColor: "rgba(8,8,8,0.72)",
+            backgroundColor: scrim.top,
           }}
         >
           <Text style={{ ...textStyle.mono, color: color.textPrimary }} numberOfLines={1}>

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   color,
   glow,
+  media,
+  scrim,
   MIN_BODY_FONT_SIZE,
   motionMs,
   radius,
@@ -83,4 +85,25 @@ describe("design tokens", () => {
       expect(lineHeight, key).toBeLessThanOrEqual(fontSize * 1.15);
     }
   });
+});
+
+it("separates recording from errors across the canvas", () => {
+  expect(color).toMatchObject({
+    bg: "#0B0C0E", surface: "#15171B", textPrimary: "#F4F5F7", amber: "#F5A623", neon: "#54FF00",
+  });
+  expect(media.recording).toBe("#FF3B30");
+  expect(media.recording).not.toBe(color.red);
+  expect(glow.record.shadowColor).toBe(media.recording);
+  expect(scrim.bottom).toBe("rgba(11,12,14,0.88)");
+  for (const ink of [color.textPrimary, color.textSecondary, color.neon, color.amber, color.orange]) {
+    expect(contrast(ink, color.surface)).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+it("gives cues priority while keeping coaching text legible", () => {
+  expect(textStyle.coachingCue.fontSize).toBeGreaterThan(textStyle.instruction.fontSize);
+  expect(textStyle.instruction.fontSize).toBeGreaterThanOrEqual(MIN_BODY_FONT_SIZE);
+  for (const key of ["coachingCue", "instruction", "earnedStage", "evidence", "comparison"] as const) {
+    expect(textStyle[key].lineHeight).toBeGreaterThan(textStyle[key].fontSize);
+  }
 });

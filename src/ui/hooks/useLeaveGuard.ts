@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useRef } from "react";
 import { BackHandler } from "react-native";
 import type { LeaveDecision } from "@/domain/leaveGuard";
 
@@ -12,7 +13,7 @@ export function useLeaveGuard(decision: LeaveDecision, onConfirmNeeded: () => vo
   decisionRef.current = decision;
   confirmRef.current = onConfirmNeeded;
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       const next = decisionRef.current;
       if (next === "allow") return false;
@@ -20,5 +21,5 @@ export function useLeaveGuard(decision: LeaveDecision, onConfirmNeeded: () => vo
       return true;
     });
     return () => sub.remove();
-  }, []);
+  }, []));
 }

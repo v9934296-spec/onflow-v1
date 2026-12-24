@@ -1,16 +1,22 @@
-import { Alert, ScrollView, Share, Text, View } from "react-native";
+import { FilmActions } from "@/ui/components/FilmActions";
+import { Pressable, Alert, ScrollView, Share, Text, View } from "react-native";
 import { color, space, textStyle } from "@/ui/tokens";
 import { Button } from "@/ui/components/Button";
 import { LegalLinks } from "@/ui/components/LegalLinks";
 import { useOffline } from "@/ui/hooks/useOffline";
 import { useBillingStore } from "@/store/billingStore";
 import { TextField } from "@/ui/components/Form";
-import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
+import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useAuthStore } from "@/store/authStore";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import { listOutboxForUser, RETENTION_DAYS } from "@/store/outbox";
-import { loadActivity, stopClipRetention, requestAccountDeletion, requestAccountExport } from "@/store/accountActions";
+import {
+  loadActivity,
+  stopClipRetention,
+  requestAccountDeletion,
+  requestAccountExport,
+} from "@/store/accountActions";
 import { useCallback, useRef, useState } from "react";
 
 export default function ProfileScreen() {
@@ -27,15 +33,19 @@ export default function ProfileScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const [focused, setFocused] = useState(false);
-  useFocusEffect(useCallback(() => {
-    setFocused(true);
-    return () => setFocused(false);
-  }, []));
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
   const client = useQueryClient();
   const activityKey = ["accountActivity", userId];
   const activity = useQuery({
-    queryKey: activityKey, queryFn: () => loadActivity(userId ?? ""),
-    enabled: focused && !!userId && !offline, staleTime: 0,
+    queryKey: activityKey,
+    queryFn: () => loadActivity(userId ?? ""),
+    enabled: focused && !!userId && !offline,
+    staleTime: 0,
   });
   const profile = activity.data?.user_id === userId ? activity.data : undefined;
 
@@ -62,15 +72,22 @@ export default function ProfileScreen() {
     const rows = await listOutboxForUser(userId);
     if (useAuthStore.getState().userId !== userId) return;
     const count = rows.filter((r) => r.state !== "ready" && r.state !== "cancelled").length;
-    Alert.alert("Sign out?", [
-      `${count} queued clip${count === 1 ? "" : "s"} on this phone.`,
-      `Only this account can access your local clips. Sign back in within ${RETENTION_DAYS} days to keep them. Library originals are untouched.`,
-    ].join(" "), [
-      { text: "Stay signed in", style: "cancel" },
-      { text: "Sign out", onPress: () => {
-        if (useAuthStore.getState().userId === userId) void signOut();
-      } },
-    ]);
+    Alert.alert(
+      "Sign out?",
+      [
+        `${count} queued clip${count === 1 ? "" : "s"} on this phone.`,
+        `Only this account can access your local clips. Sign back in within ${RETENTION_DAYS} days to keep them. Library originals are untouched.`,
+      ].join(" "),
+      [
+        { text: "Stay signed in", style: "cancel" },
+        {
+          text: "Sign out",
+          onPress: () => {
+            if (useAuthStore.getState().userId === userId) void signOut();
+          },
+        },
+      ],
+    );
   }
 
   async function shareExport() {
@@ -109,7 +126,9 @@ export default function ProfileScreen() {
       setConfirmDelete(false);
       setTyped("");
     } catch {
-      setError("Your request may have been received, but local cleanup was interrupted. Check your account status.");
+      setError(
+        "Your request may have been received, but local cleanup was interrupted. Check your account status.",
+      );
     } finally {
       deleting.current = false;
       setBusy(false);
@@ -118,25 +137,35 @@ export default function ProfileScreen() {
 
   return (
     <ScreenSafeArea>
+      <FilmActions />
       <ScrollView
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: space.xl, gap: space.lg }}
       >
-        <ScreenHeader kicker="Account" title="PROFILE" />
         {profile ? (
           <View style={{ gap: space.md }}>
             <Text selectable style={{ ...textStyle.body, color: color.textPrimary }}>
               {profile.email || "Apple account"} · {profile.tier.toUpperCase()}
             </Text>
             <View style={{ flexDirection: "row", gap: space.sm }}>
-              {([["Sessions", profile.sessions], ["Attempts", profile.attempts], ["Landed", profile.landed]] as const)
-                .map(([label, value]) => (
-                  <View key={label} accessible accessibilityLabel={label + " " + value} style={{ flex: 1, gap: space.xs }}>
-                    <Text style={{ ...textStyle.h1, color: color.textPrimary }}>{value}</Text>
-                    <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>{label}</Text>
-                  </View>
-                ))}
+              {(
+                [
+                  ["Sessions", profile.sessions],
+                  ["Attempts", profile.attempts],
+                  ["Landed", profile.landed],
+                ] as const
+              ).map(([label, value]) => (
+                <View
+                  key={label}
+                  accessible
+                  accessibilityLabel={label + " " + value}
+                  style={{ flex: 1, gap: space.xs }}
+                >
+                  <Text style={{ ...textStyle.h1, color: color.textPrimary }}>{value}</Text>
+                  <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>{label}</Text>
+                </View>
+              ))}
             </View>
             <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
               {offline || activity.isError ? "Last synced counts" : "Synced sessions and your manual calls"}
@@ -144,26 +173,71 @@ export default function ProfileScreen() {
           </View>
         ) : (
           <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
-            {offline ? "Connect to load account statistics." : activity.isError ? "Account statistics unavailable." : "Loading account…"}
+            {offline
+              ? "Connect to load account statistics."
+              : activity.isError
+                ? "Account statistics unavailable."
+                : "Loading account…"}
           </Text>
         )}
-        {activity.isError && !offline && <Button label="Retry account sync" variant="secondary" onPress={() => void activity.refetch()} />}
-        <Button label="Personalization" disabled={busy} variant="secondary" onPress={() => router.push("/personalization")} />
-        <Button label="Session history" disabled={busy} variant="secondary" onPress={() => router.push("/history")} />
-        <Button
-          label={syncing ? "Check plan sync" : isPro ? "Manage Pro" : "Subscription"}
-          disabled={busy}
-          onPress={() => router.push("/paywall")}
-        />
-        {profile && <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
-          {offline || activity.isError ? "Last synced preference · " : ""}Clip retention for model training is {profile.clip_retention_consent ? "on" : "off"}.
-        </Text>}
+        {activity.isError && !offline && (
+          <Button label="Retry account sync" variant="secondary" onPress={() => void activity.refetch()} />
+        )}
+        <View style={{ borderTopWidth: 1, borderColor: color.hairlineHi }}>
+          {(
+            [
+              ["/history", "Progression Tape"],
+              ["/flow", "Battle sessions"],
+              ["/paywall", syncing ? "Check plan sync" : isPro ? "Manage Pro" : "Credits & plan"],
+              ["/personalization", "Personalization"],
+              ["/overview", "Session overview"],
+            ] as const
+          ).map(([href, label]) => (
+            <Pressable
+              key={href}
+              accessibilityRole="button"
+              disabled={busy}
+              accessibilityState={{ disabled: busy }}
+              onPress={() => router.navigate(href)}
+              style={({ pressed }) => ({
+                minHeight: 60,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: space.md,
+                borderBottomWidth: 1,
+                borderColor: color.hairlineHi,
+                backgroundColor: pressed ? color.surface : color.bg,
+              })}
+            >
+              <Text style={{ ...textStyle.instruction, flex: 1, color: color.textPrimary }}>{label}</Text>
+              <Text accessible={false} style={{ ...textStyle.h1, color: color.textPrimary }}>
+                ›
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        {profile && (
+          <Text style={{ ...textStyle.bodySm, color: color.textSecondary }}>
+            {offline || activity.isError ? "Last synced preference · " : ""}Clip retention for model training
+            is {profile.clip_retention_consent ? "on" : "off"}.
+          </Text>
+        )}
         {profile?.clip_retention_consent && (
-          <Button label="Stop retaining future clips" variant="secondary" disabled={busy || offline}
-            onPress={() => Alert.alert("Stop retaining future clips?", "Previously retained clips will remain. Contact support to request their removal.", [
-              { text: "Cancel", style: "cancel" },
-              { text: "Turn off", onPress: () => void optOut() },
-            ])} />
+          <Button
+            label="Stop retaining future clips"
+            variant="secondary"
+            disabled={busy || offline}
+            onPress={() =>
+              Alert.alert(
+                "Stop retaining future clips?",
+                "Previously retained clips will remain. Contact support to request their removal.",
+                [
+                  { text: "Cancel", style: "cancel" },
+                  { text: "Turn off", onPress: () => void optOut() },
+                ],
+              )
+            }
+          />
         )}
         <LegalLinks includeDeletion />
         {offline ? (
@@ -171,14 +245,29 @@ export default function ProfileScreen() {
             Export and account deletion need an internet connection.
           </Text>
         ) : null}
-        <Button label="Export my data" disabled={busy || offline} variant="secondary" onPress={() => void shareExport()} />
+        <Button
+          label="Export my data"
+          disabled={busy || offline}
+          variant="secondary"
+          onPress={() => void shareExport()}
+        />
         <Button label="Sign out" disabled={busy} variant="secondary" onPress={() => void confirmSignOut()} />
-        <View style={{ marginTop: space.xl, gap: space.md, borderTopWidth: 1, borderTopColor: color.hairline, paddingTop: space.xl }}>
+        <View
+          style={{
+            marginTop: space.xl,
+            gap: space.md,
+            borderTopWidth: 1,
+            borderTopColor: color.hairline,
+            paddingTop: space.xl,
+          }}
+        >
           {confirmDelete ? (
             <>
               <Text style={{ ...textStyle.h2, color: color.textPrimary }}>Delete your account?</Text>
               <Text style={{ ...textStyle.body, color: color.textSecondary }}>
-                This permanently removes your account, skate history and OnFlow’s local copies, including queued clips. Your library originals stay on your phone. Cancel any subscription separately in Apple Settings.
+                This permanently removes your account, skate history and OnFlow’s local copies, including
+                queued clips. Your library originals stay on your phone. Cancel any subscription separately in
+                Apple Settings.
               </Text>
               <TextField
                 accessibilityLabel="Type DELETE to confirm account deletion"
@@ -193,7 +282,11 @@ export default function ProfileScreen() {
                 label="Keep my account"
                 disabled={busy}
                 variant="secondary"
-                onPress={() => { setConfirmDelete(false); setTyped(""); setError(null); }}
+                onPress={() => {
+                  setConfirmDelete(false);
+                  setTyped("");
+                  setError(null);
+                }}
               />
               <Button
                 label="Permanently delete account"
@@ -203,9 +296,18 @@ export default function ProfileScreen() {
               />
             </>
           ) : (
-            <Button label="Delete account" disabled={busy || offline} variant="destructive" onPress={() => setConfirmDelete(true)} />
+            <Button
+              label="Delete account"
+              disabled={busy || offline}
+              variant="destructive"
+              onPress={() => setConfirmDelete(true)}
+            />
           )}
-          {error ? <Text accessibilityRole="alert" style={{ ...textStyle.bodySm, color: color.red }}>{error}</Text> : null}
+          {error ? (
+            <Text accessibilityRole="alert" style={{ ...textStyle.bodySm, color: color.red }}>
+              {error}
+            </Text>
+          ) : null}
         </View>
       </ScrollView>
     </ScreenSafeArea>

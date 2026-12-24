@@ -4,6 +4,8 @@ File paths in OF-001–OF-005 that point at `services/api` now refer to **this**
 
 | Document | Purpose |
 |----------|---------|
+| [Zero-tab implementation ledger](./zero-tab-ledger.md) | Atomic task status, verification and commit checkpoints. |
+| [Zero-tab closed-beta assessment](./zero-tab-release.md) | iPhone reference review, acceptance matrix and release gates. |
 | [of-001-analysis-path.md](./of-001-analysis-path.md) | OF-001 **closed:** live clip analysis path map. |
 | [of-002-intelligence-contract.md](./of-002-intelligence-contract.md) | OF-002 **closed:** characterization tests freezing the current AI parse/assemble contract. |
 | [of-003-attempt-sync-immutability.md](./of-003-attempt-sync-immutability.md) | OF-003 **closed** (working-tree verification): attempt-sync immutability (spec BE-001). Railway parity unverified. |
@@ -37,6 +39,8 @@ The redesign supersedes spec §7 (screen presentation) and §10 (design system) 
 
 | Document | Purpose |
 |----------|---------|
+| [Zero-tab implementation ledger](./zero-tab-ledger.md) | Atomic task status, verification and commit checkpoints. |
+| [Zero-tab closed-beta assessment](./zero-tab-release.md) | iPhone reference review, acceptance matrix and release gates. |
 | [redesign-000-phase-0-audit.md](./redesign-000-phase-0-audit.md) | Audit findings, dead-control list, owner decisions B1–B3, implementation order. |
 | [redesign-001-design-foundation.md](./redesign-001-design-foundation.md) | Phase 1 **implemented:** tokens, primitives, what changed and what is guarded by test. |
 | [redesign-002-session-screen.md](./redesign-002-session-screen.md) | Phase 2 slice 1 **implemented:** the canonical SESSION screen, persisted attempt queue, pending session-end retry. |
@@ -48,4 +52,6 @@ The redesign supersedes spec §7 (screen presentation) and §10 (design system) 
 
 | Document | Purpose |
 |----------|---------|
+| [Zero-tab implementation ledger](./zero-tab-ledger.md) | Atomic task status, verification and commit checkpoints. |
+| [Zero-tab closed-beta assessment](./zero-tab-release.md) | iPhone reference review, acceptance matrix and release gates. |
 | [personalization-001-client.md](./personalization-001-client.md) | Client **implemented**. Backend GET/PATCH, export, and deletion **in this repo**. Age step **paused** (P2). Snapshot refreshed 2026-09-08. |

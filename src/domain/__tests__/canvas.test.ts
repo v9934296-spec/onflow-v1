@@ -1,3 +1,6 @@
+import { mapScore } from "../mappers/score";
+import { selectBaseline } from "../delta";
+import { battle } from "../battle";
 import { describe, expect, it } from "vitest";
 import { battleRows, breakthrough, compare, evidenceFor, readEvidence, safeInstrument, type Frame } from "../canvas";
 import { mintLocalId, mintSessionId, mintTrickId, mintUserId } from "../mappers/ids";
@@ -96,6 +99,18 @@ describe("constrained instruments", () => {
 });
 
 describe("earned progression", () => {
+  it("selects only the pinned pair and derives changes from observed events even with conflicting scores", () => {
+    const rated = (row: OutboxRow, score: number) => ({
+      ...row, analysis: { ...row.analysis!, providerModel: "gemini", mechanics: row.analysis!.mechanics.map(m => ({ ...m, score: mapScore(score) })) },
+    });
+    const before = rated(earlier, 9);
+    const after = rated(latest, 1);
+    expect(selectBaseline([before], after)?.shift.delta).toBe("improved");
+    expect(selectBaseline([before], { ...after, analysis: { ...after.analysis, frame: null } })).toBeNull();
+    expect(selectBaseline([before], { ...after, baselineId: null })).toBeNull();
+    expect(battle([before], "me", sessionId, trick).cue).toBe(evidenceFor(before).cue);
+    expect(battle([before, { ...after, analysis: undefined }], "me", sessionId, trick).cue).toBeNull();
+  });
   it("compares a matching visible change in either direction, including no change", () => {
     expect(compare(earlier, latest)).toMatchObject({ verified: true, delta: "improved" });
     expect(compare(earlier, clip(2, "front_off"))).toMatchObject({ delta: "unchanged" });

@@ -25,7 +25,7 @@ import {
 import { TextField } from "@/ui/components/Form";
 import { OnFlowButton } from "@/ui/components/OnFlowButton";
 import { OnFlowDivider } from "@/ui/components/OnFlowDivider";
-import { OnFlowHeader } from "@/ui/components/OnFlowHeader";
+import { BackTitle } from "@/ui/components/FilmActions";
 import { OnFlowMeta } from "@/ui/components/OnFlowMeta";
 import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { SegmentedSelector } from "@/ui/components/SegmentedSelector";
@@ -141,10 +141,7 @@ export default function TrickScreen() {
 
   return (
     <ScreenSafeArea>
-      <OnFlowHeader
-        title="CHOOSE TRICK"
-        right={<OnFlowButton label="Close" size="compact" variant="quiet" onPress={() => router.back()} />}
-      />
+      <BackTitle title="Trick" close back={()=>router.canGoBack()?router.back():router.replace("/")} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -153,7 +150,7 @@ export default function TrickScreen() {
           <TextField
             value={query}
             onChangeText={setQuery}
-            placeholder="Search"
+            placeholder="Search tricks…"
             accessibilityLabel="Search tricks"
             autoCorrect={false}
             autoCapitalize="none"
@@ -249,7 +246,7 @@ export default function TrickScreen() {
               <Text numberOfLines={1} style={{ ...textStyle.slateSm, color: color.textPrimary }}>
                 {picked.name.toUpperCase()}
               </Text>
-              <OnFlowMeta items={["Stance"]} tone="tertiary" />
+              <OnFlowMeta items={["Stance"]} tone="alum" />
               <SegmentedSelector
                 options={STANCE_OPTIONS}
                 value={stance}
@@ -259,7 +256,7 @@ export default function TrickScreen() {
               {explainer ? (
                 <Text style={{ ...textStyle.bodySm, color: color.textTertiary }}>{explainer}</Text>
               ) : null}
-              <OnFlowMeta items={["Direction"]} tone="tertiary" />
+              <OnFlowMeta items={["Direction"]} tone="alum" />
               <SegmentedSelector
                 options={DIRECTION_OPTIONS}
                 value={direction}
@@ -297,7 +294,7 @@ function Section({ label, children }: { label: string; children: React.ReactNode
   return (
     <View>
       <View style={{ paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.sm }}>
-        <OnFlowMeta items={[label]} tone="tertiary" />
+        <OnFlowMeta items={[label]} tone="alum" />
       </View>
       <OnFlowDivider />
       {children}

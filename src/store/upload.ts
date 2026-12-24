@@ -1,3 +1,4 @@
+import { observations } from "../domain/coaching";
 import { trackUpload } from "./nativeTransfers";
 import { create } from "zustand";
 import * as FileSystem from "expo-file-system";
@@ -313,7 +314,7 @@ export async function applyJobPoll(
   }
   if (polled.data.status === "completed") {
     const analysis = { ...polled.data, videoPlaybackUrl: null, thumbnailUrl: null };
-    const next: OutboxRow = { ...row, analysis, state: "ready", errorKind: null, nextRetryAt: null };
+    const next: OutboxRow = { ...row, analysis, coaching: observations(analysis), state: "ready", errorKind: null, nextRetryAt: null };
     await upsertOutbox(next);
     return next;
   }

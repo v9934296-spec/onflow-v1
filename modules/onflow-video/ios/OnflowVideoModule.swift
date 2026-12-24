@@ -1,3 +1,4 @@
+import UIKit
 import AVFoundation
 import ExpoModulesCore
 
@@ -8,6 +9,27 @@ private enum PreparationFailure: Error {
 public final class OnflowVideoModule: Module {
   public func definition() -> ModuleDefinition {
     Name("OnflowVideo")
+    // Small, in-memory contact sheet images only. Never read a library
+    // original, fetch a URL or write another persistent media file.
+    AsyncFunction("preview") { (uri: String) async throws -> String in
+      let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                  appropriateFor: nil, create: false)
+      let directory = documents.resolvingSymlinksInPath().appendingPathComponent("onflow/queued-clips")
+      guard let source = URL(string: uri), source.isFileURL,
+            source.standardizedFileURL.resolvingSymlinksInPath().deletingLastPathComponent().path == directory.path,
+            ["mp4", "mov"].contains(source.pathExtension.lowercased()) else {
+        throw PreparationFailure.invalidSource
+      }
+      let generator = AVAssetImageGenerator(asset: AVURLAsset(url: source))
+      generator.appliesPreferredTrackTransform = true
+      generator.maximumSize = CGSize(width: 320, height: 320)
+      let frame = try generator.copyCGImage(at: .zero, actualTime: nil)
+      guard let jpeg = UIImage(cgImage: frame).jpegData(compressionQuality: 0.75) else {
+        throw PreparationFailure.exportFailed
+      }
+      return "data:image/jpeg;base64," + jpeg.base64EncodedString()
+    }
+
     AsyncFunction("prepare") { (uri: String, bitrate: Int) async throws -> [String: String] in
       guard let source = URL(string: uri), source.isFileURL,
             source.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path + "/"),
