@@ -1,3 +1,6 @@
+import { milestone } from "@/domain/milestone";
+import { BreakthroughCard } from "@/ui/components/BreakthroughCard";
+import { sameTrick } from "@/domain/battle";
 import { useOwnedRows } from "@/store/useOwnedRows";
 import { eligibility, resolveStage } from "@/domain/experience";
 import { observations } from "@/domain/coaching";
@@ -60,6 +63,8 @@ function OwnedScreen() {
   const currentUserId = useAuthStore((s) => s.userId);
   const rows = useOwnedRows();
   const [measure, setMeasure] = useState(false);
+  const scroll = useRef<ScrollView>(null);
+  const activeTrick = useSessionStore(s => s.trick);
   const saveLock = useRef(false);
   const [saveError, setSaveError] = useState(false);
   const session = useSessionStore((s) => s.session);
@@ -245,6 +250,8 @@ function OwnedScreen() {
   const pair = selectBaseline(rows, current ? { ...current, coaching: observations(analysis) } : null);
   const stages = eligibility(analysis, recorded ? outcome : null, !!pair);
   const comparing = measure && resolveStage("measure", stages) === "measure";
+  const landed = stages.land && delivery?.state !== "dead";
+  const highlight = milestone(current, rows, recorded ? outcome : null, !!delivery);
   const disagrees =
     recorded && analysis.engineLanded != null && analysis.engineLanded !== "unclear" &&
     outcome != null &&
@@ -252,7 +259,7 @@ function OwnedScreen() {
 
   return (
     <ScreenSafeArea>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: space.xl }}>
+      <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: space.xl }}>
         {comparing && pair ? (
           <DeltaSync pair={pair} close={() => setMeasure(false)} />
         ) : <>
@@ -270,6 +277,7 @@ function OwnedScreen() {
           attempt={attemptNumber}
         />
 
+        {landed && <BreakthroughCard pending={!!delivery} milestone={highlight} />}
         {analysis.readiness && analysis.readiness !== "usable" ? (
           <View style={{ paddingHorizontal: space.lg, paddingBottom: space.md }}>
             <ReadinessBanner readiness={analysis.readiness} />
@@ -280,7 +288,7 @@ function OwnedScreen() {
 
         <CoachingCanvas result={analysis} onFilm={() => void go("/capture")} />
         {stages.measure ? (
-          <OnFlowButton label="Measure the shift" variant="secondary" onPress={() => setMeasure(true)} />
+          <OnFlowButton label="Measure the shift" variant="secondary" onPress={() => { setMeasure(true); scroll.current?.scrollTo({ y: 0, animated: false }); }} />
         ) : stages.understand ? (
           <Text style={{ ...textStyle.body, color: color.alum, padding: space.lg }}>
             To compare, film two clear landings with the same trick, stance and direction selected.
@@ -294,7 +302,7 @@ function OwnedScreen() {
           <Text accessibilityRole="alert" style={{ ...textStyle.body, color: color.red, padding: space.lg }}>
             Your call didn’t sync. Open History to retry or drop the unsynced call.
           </Text>
-        ) : recorded && outcome ? (
+        ) : landed && !comparing ? null : recorded && outcome ? (
           <Text style={{ ...textStyle.body, color: color.textPrimary, padding: space.lg }}>
             Your call · {outcomeCopy[outcome].label}{delivery ? " · Pending sync" : ""}
           </Text>
@@ -305,7 +313,13 @@ function OwnedScreen() {
             </Text>
             <OutcomeSelector value={outcome} onChange={(next) => { if (!saving) setOutcome(next); }} />
             {outcome ? (
-              <OnFlowButton label="Save to History" disabled={saving} onPress={() => void go("/history")} />
+              <OnFlowButton label="Save my call" loading={saving} onPress={() => {
+                void save().then(ok => {
+                  if (!ok) return;
+                  setMeasure(false);
+                  scroll.current?.scrollTo({ y: 0, animated: false });
+                });
+              }} />
             ) : null}
           </>
         ) : null}
@@ -335,7 +349,7 @@ function OwnedScreen() {
         {session && row?.sessionId === session.id ? (
           <>
         <OnFlowButton
-          label="Next attempt"
+          label={sameTrick(activeTrick, trick) ? "Next attempt" : "Return to camera"}
           size="hero"
           haptic
           loading={saving}
@@ -358,7 +372,12 @@ function OwnedScreen() {
           />
         </View>
           </>
-        ) : <OnFlowButton label="History" disabled={saving} onPress={() => void go("/history")} />}
+        ) : (
+          <>
+            <OnFlowButton label="Return to camera" loading={saving} onPress={() => void go("/capture")} />
+            <OnFlowButton label="Progression Tape" variant="secondary" disabled={saving} onPress={() => void go("/history")} />
+          </>
+        )}
       </View>
 
       <ConfirmDialog

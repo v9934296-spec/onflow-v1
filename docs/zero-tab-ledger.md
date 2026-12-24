@@ -166,7 +166,7 @@ npm run typecheck and npx vitest run on history and media passed (11).
 
 ## DELTA
 
-Commit DELTA@pending. Inspected the changed files and services/api/app/services/{stats_logic,trick_clip_compare}, schemas/clips, domain/mappers/score and MediaStage.
+Commit `5e82f6f`. Inspected the changed files and services/api/app/services/{stats_logic,trick_clip_compare}, schemas/clips, domain/mappers/score and MediaStage.
 
 Changed app/result.tsx, src/domain/__tests__/history.test.ts, src/domain/coaching.ts, src/domain/delta.ts, src/ui/components/DeltaSync.tsx.
 
@@ -181,3 +181,20 @@ npm run typecheck and npx vitest run on history, coaching, experience passed (12
 | OF-DELTA-005 DeltaSync native component | Phase sequence | IMPLEMENTED | Independent playback with explicit references and media checks. No spatial or temporal alignment available. |
 | OF-DELTA-006 Measure the Shift screen | Phase sequence | IMPLEMENTED | Earned inline comparison, fallback guidance, back to coaching. |
 | OF-DELTA-007 Comparison regression tests | Phase sequence | VERIFIED | Tested ties, rating direction, missing evidence, incompatible context, same clip, non-favorable baseline and landing without improvement. |
+
+## LAND
+
+Commit LAND@pending. Inspected the changed files and docs/of-003-attempt-sync-immutability.md, store/attempts, sessionAttempts, OutcomeSelector.
+
+Changed app/result.tsx, src/domain/__tests__/history.test.ts, src/domain/milestone.ts, src/ui/components/BreakthroughCard.tsx.
+
+npm run typecheck and npx vitest run history, experience, sessionAttempts and outcome passed (20).
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-LAND-001 Outcome provenance | OF-ATT-007. | VERIFIED | Separate user receipt, pending delivery and engine opinion. No independent verification claim. |
+| OF-LAND-002 Outcome correction | Phase sequence | IMPLEMENTED | User selects landed or missed regardless of engine before save. Existing immutable sync forbids editing accepted receipts. |
+| OF-LAND-003 Breakthrough eligibility | Phase sequence | VERIFIED | Only confirmed local make with no earlier matching recorded make in session earns scoped milestone. |
+| OF-LAND-004 BreakthroughCard | Phase sequence | IMPLEMENTED | Qualify first make within saved clips and display pending state separately. |
+| OF-LAND-005 Land It screen | Phase sequence | IMPLEMENTED | Save in place, return to footage, switch trick, or film again. No comparison required. |
+| OF-LAND-006 Outcome verification | Phase sequence | VERIFIED | Tested first make, pending, different account, prior make, missing call, miss and replay. |

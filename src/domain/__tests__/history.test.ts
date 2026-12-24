@@ -1,3 +1,4 @@
+import { milestone } from "../milestone";
 import { compare, selectBaseline } from "../delta";
 import { battle } from "../battle";
 import { expect, it } from "vitest";
@@ -82,4 +83,15 @@ it("compares only matching landing reviews, regardless of outcome or direction o
     {...a,trick:{...a.trick!,trickId:mintTrickId("other")}},
     {...a,coaching:[{...a.coaching[0]!,target:"balance" as const}]},
     {...a,coaching:[{...a.coaching[0]!,limited:true}]}]) expect(compare(other,b)).toBeNull();
+});
+
+it("qualifies a first recorded make without assuming an earlier miss or mechanical improvement", () => {
+  const made = {...local,sessionId:mintSessionId("s"),outcome:"landed" as const};
+  const older = {...made,localId:mintLocalId("earlier"),capturedAt:"2026-01-01T00:00:00Z"};
+  expect(milestone(made,[made],"landed",false)).toContain("First recorded make");
+  expect(milestone(made,[older],"landed",false)).toBeNull();
+  expect(milestone(made,[{...older,ownerUserId:mintUserId("other")}],"landed",false)).toBeTruthy();
+  expect(milestone(made,[],"landed",true)).toBeNull();
+  expect(milestone(made,[],"missed",false)).toBeNull();
+  expect(milestone({...made,outcome:null},[],"landed",false)).toBeNull();
 });
