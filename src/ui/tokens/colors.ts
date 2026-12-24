@@ -13,16 +13,16 @@
  */
 
 export const color = {
-  bg: "#080808",
+  bg: "#0B0C0E",
   /** One step off the background. Used for wells and inputs, not for cards. */
-  surface: "#131313",
+  surface: "#15171B",
   /** Pressed / selected fill. */
   surfaceAlt: "#1C1C1C",
 
   hairline: "#242424",
   hairlineHi: "#3A3A3A",
 
-  textPrimary: "#F5F5F5",
+  textPrimary: "#F4F5F7",
   textSecondary: "#9A9A9A",
   textTertiary: "#6A6A6A",
 
@@ -32,7 +32,7 @@ export const color = {
    */
   neon: "#54FF00",
   /** Warning / uncertain. Closed by DOC-001; carries `limited` readiness. */
-  amber: "#FFB020",
+  amber: "#F5A623",
   /** Errors and destructive actions only. Never decorative. */
   red: "#FF3B3B",
   /** Outlines, technical labels, missed outcome. */
@@ -41,12 +41,12 @@ export const color = {
 
 /** Camera convention. Not an error. Kept out of the semantic namespace. */
 export const media = {
-  recording: "#FF3B3B",
+  recording: "#FF3B30",
 } as const;
 
 export const scrim = {
-  top: "rgba(8,8,8,0.72)",
-  bottom: "rgba(8,8,8,0.88)",
+  top: "rgba(11,12,14,0.72)",
+  bottom: "rgba(11,12,14,0.88)",
 } as const;
 
 export type ColorToken = keyof typeof color;

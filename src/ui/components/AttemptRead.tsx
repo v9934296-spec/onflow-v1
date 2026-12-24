@@ -31,14 +31,14 @@ export function AttemptRead({
             <Text style={{ ...textStyle.h2, color: color.textPrimary }}>{headline}</Text>
           ) : null}
           {summary ? (
-            <Text style={{ ...textStyle.bodyLg, color: color.textSecondary }}>{summary}</Text>
+            <Text style={{ ...textStyle.instruction, color: color.textSecondary }}>{summary}</Text>
           ) : null}
         </View>
       ) : null}
       {cue ? (
         <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
           <OnFlowMeta items={["Work on"]} tone="neon" />
-          <Text style={{ ...textStyle.bodyLg, color: color.textPrimary }}>{cue}</Text>
+          <Text style={{ ...textStyle.coachingCue, color: color.textPrimary }}>{cue}</Text>
         </View>
       ) : null}
     </View>
