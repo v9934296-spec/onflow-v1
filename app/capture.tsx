@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, View, AppState } from "react-native";
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system";
 import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { attemptsForSession, mergeAttempts, nextAttemptNumber } from "@/domain/attempts";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
@@ -28,13 +28,51 @@ import type { ErrorKind } from "@/ui/copy/errors";
 
 const LOW_STORAGE_BYTES = 200 * 1024 * 1024;
 
+import { FilmActions } from "@/ui/components/FilmActions";
+import { StageLabel } from "@/ui/components/Canvas";
+import { OnFlowButton } from "@/ui/components/OnFlowButton";
+import { startFreeSkateSession } from "@/store/sessionActions";
+
 export default function CaptureScreen() {
+  const [focused, setFocused] = useState(false);
+  const owner = useAuthStore(s => s.userId);
+  const hydrating = useSessionStore(s => s.hydrating);
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => setFocused(false);
+  }, []));
+  // Only the foreground route may own a native camera.
+  return focused && owner && !hydrating ? <Film key={owner} /> : null;
+}
+
+function Film() {
   const router = useRouter();
   const owner = useAuthStore((s) => s.userId);
   const insets = useSafeAreaInsets();
   const { import: importParam } = useLocalSearchParams<{ import?: string }>();
   const trick = useSessionStore((s) => s.trick);
   const session = useSessionStore((s) => s.session);
+  const [starting, setStarting] = useState(false);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  async function chooseTrick() {
+    if (starting || recordingInFlight.current || picking.current) return;
+    setStarting(true);
+    try {
+      if (!session && !(await startFreeSkateSession()).ok) {
+        setError("unknown");
+        return;
+      }
+      if (active.current && owner === useAuthStore.getState().userId) router.push("/trick");
+    } catch {
+      setError("unknown");
+    } finally {
+      setStarting(false);
+    }
+  }
   const confirmedAttempts = useSessionAttemptsStore((s) => s.confirmed);
   const pendingAttempts = useSessionAttemptsStore((s) => s.pending);
   const importLaunched = useRef(false);
@@ -80,10 +118,10 @@ export default function CaptureScreen() {
 
   // Opened from IMPORT CLIP: go straight to the library, once.
   useEffect(() => {
-    if (importParam !== "1" || importLaunched.current) return;
+    if (!session || !trick || importParam !== "1" || importLaunched.current) return;
     importLaunched.current = true;
     void openLibrary();
-  }, [importParam]);
+  }, [importParam, session, trick]);
 
   useEffect(() => {
     if (!recording) return;
@@ -120,7 +158,7 @@ export default function CaptureScreen() {
       setError("clip_too_long");
       return;
     }
-    if (!owner || useAuthStore.getState().userId !== owner) return;
+    if (!active.current || !owner || useAuthStore.getState().userId !== owner) return;
     if (!/\.(?:mov|mp4|qt)$/i.test(uri.split(/[?#]/)[0] ?? "")) {
       setError("clip_unsupported_type");
       return;
@@ -134,12 +172,17 @@ export default function CaptureScreen() {
     if (error || lowStorage || !permission?.granted || !microphone?.granted) setCameraReady(false);
   }, [error, lowStorage, permission?.granted, microphone?.granted]);
 
+  const setup = !session || !trick ? (
+    <OnFlowButton label={session ? "Choose trick" : "Start session"} loading={starting}
+      onPress={() => void chooseTrick()} />
+  ) : null;
+
   if (error) {
     return (
       <AsphaltSurface>
         <ScreenSafeArea style={{ justifyContent: "center" }}>
           <ErrorPanel kind={error} onPrimary={() => setError(null)} />
-          <Button label="Close" variant="secondary" onPress={() => router.back()} />
+          <Button label="Session" variant="secondary" onPress={() => router.navigate("/flow")} />
         </ScreenSafeArea>
       </AsphaltSurface>
     );
@@ -177,12 +220,13 @@ export default function CaptureScreen() {
           ) : (
             <Button label="Allow recording" onPress={() => void authorize()} />
           )}
-          <Button
+          <FilmActions />
+          {setup ?? <Button
             label="Pick from library"
             variant="secondary"
             onPress={() => void openLibrary()}
-          />
-          <Button label="Close" variant="secondary" onPress={() => router.back()} />
+          />}
+          <Button label="Session" variant="secondary" onPress={() => router.navigate("/flow")} />
         </ScreenSafeArea>
       </AsphaltSurface>
     );
@@ -193,11 +237,12 @@ export default function CaptureScreen() {
       <AsphaltSurface>
         <ScreenSafeArea style={{ justifyContent: "center" }}>
           <ErrorPanel kind="low_storage" onPrimary={() => setLowStorage(false)} />
-          <Button
+          <FilmActions />
+          {setup ?? <Button
             label="Pick from library"
             variant="secondary"
             onPress={() => void openLibrary()}
-          />
+          />}
         </ScreenSafeArea>
       </AsphaltSurface>
     );
@@ -232,8 +277,10 @@ export default function CaptureScreen() {
             gap: space.sm,
           }}
         >
+          {!recording && <FilmActions />}
+          <StageLabel>Film it</StageLabel>
           <Text {...overlayScale} style={{ ...textStyle.h2, color: color.textPrimary }}>
-            {trick?.canonicalName ?? "No trick"}
+            {trick?.canonicalName ?? "Choose a trick"}
           </Text>
           {trick?.stance || trick?.direction ? (
             <Text {...overlayScale} style={{ ...textStyle.mono, color: color.textPrimary }}>
@@ -272,6 +319,7 @@ export default function CaptureScreen() {
           {largeFile ? (
             <Toast body="This file is large. Over 100MB it won't upload." />
           ) : null}
+          {setup ?? <>
           <RecordControl
             recording={recording}
             disabled={!cameraReady && !recording}
@@ -316,11 +364,12 @@ export default function CaptureScreen() {
           />
           <Button label="Library" disabled={recording} variant="secondary" onPress={() => void openLibrary()} />
           <Button
-            label="Close"
+            label="Change trick"
             variant="secondary"
             disabled={recording}
-            onPress={() => router.back()}
+            onPress={() => void chooseTrick()}
           />
+          </>}
         </View>
       </View>
     </View>

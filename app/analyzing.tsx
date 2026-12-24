@@ -1,5 +1,6 @@
+import { cancelOutbox } from "@/store/outbox";
 import { useEffect, useState } from "react";
-import { AppState, BackHandler, Text } from "react-native";
+import { Alert, AppState, BackHandler, Text } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { color, space, textStyle } from "@/ui/tokens";
 import { Button } from "@/ui/components/Button";
@@ -258,6 +259,19 @@ export default function AnalyzingScreen() {
           </Text>
         ) : null}
         <Button label="Keep filming" variant="secondary" onPress={() => router.replace("/capture")} />
+        {row && userId && !isTerminal(row) && (
+          <Button label="Remove from queue" variant="secondary" onPress={() => {
+            Alert.alert("Remove this clip?", "This removes the local queue entry. An upload already sent may still finish.", [
+              { text: "Keep", style: "cancel" },
+              { text: "Remove", style: "destructive", onPress: () => {
+                if (useAuthStore.getState().userId !== userId) return;
+                void cancelOutbox(row.localId, userId).then(() => {
+                  if (useAuthStore.getState().userId === userId) router.replace("/history");
+                }).catch(() => Alert.alert("Couldn’t remove clip", "Try again from Progression Tape."));
+              } },
+            ]);
+          }} />
+        )}
       </ScreenSafeArea>
     </AsphaltSurface>
   );

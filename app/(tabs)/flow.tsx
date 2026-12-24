@@ -1,3 +1,4 @@
+import { FilmActions } from "@/ui/components/FilmActions";
 import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -97,6 +98,7 @@ export default function SessionScreen() {
   if (!session) {
     return (
       <ScreenSafeArea>
+      <FilmActions />
         <OnFlowHeader title="SESSION" meta={["No session open"]} />
         <View style={{ flex: 1, justifyContent: "flex-end", paddingHorizontal: space.lg, paddingBottom: space.xl }}>
           <Text
@@ -146,6 +148,7 @@ export default function SessionScreen() {
 
   return (
     <ScreenSafeArea>
+      <FilmActions />
       <OnFlowHeader
         title="SESSION"
         meta={[

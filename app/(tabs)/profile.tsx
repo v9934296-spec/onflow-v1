@@ -1,3 +1,4 @@
+import { FilmActions } from "@/ui/components/FilmActions";
 import { Alert, ScrollView, Share, Text, View } from "react-native";
 import { color, space, textStyle } from "@/ui/tokens";
 import { Button } from "@/ui/components/Button";
@@ -118,6 +119,7 @@ export default function ProfileScreen() {
 
   return (
     <ScreenSafeArea>
+      <FilmActions />
       <ScrollView
         automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"

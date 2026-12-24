@@ -12,7 +12,7 @@ Reference `onflow_v1_zero_tab_earned_progression_genui_prototype(1).html` absent
 
 ## UI
 
-Commit UI@pending. Inspected the changed files and package.json, OnFlowButton, TabGlyph, RecordControl, MediaStage, States, StageList, OutcomeSelector and OnFlowMeta.
+Commit `5fddd02`. Inspected the changed files and package.json, OnFlowButton, TabGlyph, RecordControl, MediaStage, States, StageList, OutcomeSelector and OnFlowMeta.
 
 Changed app.json, src/ui/components/AttemptRead.tsx, src/ui/components/CameraScrims.tsx, src/ui/components/Canvas.tsx, src/ui/components/Footage.tsx, src/ui/components/index.ts, src/ui/tokens/__tests__/tokens.test.ts, src/ui/tokens/colors.ts, src/ui/tokens/layout.ts, src/ui/tokens/typography.ts.
 
@@ -25,3 +25,33 @@ npm run typecheck, lint, verify:boundaries, npx vitest run src/ui/tokens/__tests
 | OF-UI-003 Layout and interaction tokens | OF-UI-001. | VERIFIED | Retained spacing, motion, 48 and 76 minimums. No new layout constants needed. |
 | OF-UI-004 Shared native primitives | OF-UI-001 through OF-UI-003. | IMPLEMENTED | Added accessible icon action and stage heading. Reused action, media, recovery, progress, outcome and cue primitives. Node suite lacks native renderer. |
 | OF-UI-005 Design foundation verification | OF-UI-001 through OF-UI-004. | VERIFIED | Automated foundation gate passed. |
+
+## Route inventory
+
+| Existing paths | Treatment and destination |
+|---|---|
+| sign-in, onboarding greeting/experience/stance/styles/spots/brands/confirm | Keep AuthGate, completion redirects and ordered onboarding stack |
+| /, center, capture | Replace primary tabs with film entry and focus-bound camera. Center redirects to film. Keep capture import query. |
+| Previous index | Keep dashboard, recent tricks and recovery at /overview |
+| flow, trick | Integrate session, manual logging, end session, catalog selection and modifiers |
+| history | Restyle as Progression Tape with queue resume and local removal via analyzing |
+| profile, personalization, paywall | Keep settings, account, preferences and purchase modal |
+| review, analyzing, result | Integrate native take ID, local queue ID and owner-scoped clip ID. Keep failed and expired-session recovery. |
+
+Existing onflowlite scheme remains. No existing screen path retired. Device deep links, modal dismissal and OS back behavior require native validation.
+
+## NAV
+
+Commit NAV@pending. Inspected the changed files and app/_layout.tsx, app/(onboarding)/_layout.tsx, app/trick.tsx, app/result.tsx, app.json and store/sessionActions.
+
+Changed app/(tabs)/_layout.tsx, app/(tabs)/center.tsx, app/(tabs)/flow.tsx, app/(tabs)/history.tsx, app/(tabs)/index.tsx, app/(tabs)/overview.tsx, app/(tabs)/profile.tsx, app/analyzing.tsx, app/capture.tsx, src/domain/__tests__/experience.test.ts, src/domain/experience.ts, src/ui/components/FilmActions.tsx.
+
+npm run typecheck and npx vitest run on experience, authStore, skaterProfile and leaveGuard passed (26 tests).
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-NAV-001 Existing route inventory | OF-UI-005. | VERIFIED | Mapped routes above. |
+| OF-NAV-002 Experience state contract | OF-NAV-001. | VERIFIED | Typed views independent from queue state. |
+| OF-NAV-003 Stage eligibility selectors | OF-NAV-002. | VERIFIED | Reject unearned transitions and accept first makes. |
+| OF-NAV-004 Zero-Tab native shell | OF-NAV-003. | IMPLEMENTED | Camera entry, retained overview and shortcuts. Moved queue removal to processing. |
+| OF-NAV-005 Navigation verification | OF-NAV-004. | IMPLEMENTED | Automated navigation contracts pass. Native redirects, links and gestures untested. |

@@ -1,3 +1,4 @@
+import { FilmActions } from "@/ui/components/FilmActions";
 import { useCallback, useMemo, useState } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -113,6 +114,7 @@ function OwnedHistory({ owner }: { owner: string }) {
   }, [entries, mode, sessions.data]);
   return (
     <ScreenSafeArea>
+      <FilmActions />
       <FlatList<(typeof rows)[number]>
         contentContainerStyle={{ padding: space.xl }}
         data={rows}

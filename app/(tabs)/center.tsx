@@ -1,3 +1,5 @@
-export default function CenterPlaceholder() {
-  return null;
+import { Redirect } from "expo-router";
+
+export default function Center() {
+  return <Redirect href="/" />;
 }
