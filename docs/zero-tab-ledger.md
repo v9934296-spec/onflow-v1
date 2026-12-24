@@ -42,7 +42,7 @@ Existing onflowlite scheme remains. No existing screen path retired. Device deep
 
 ## NAV
 
-Commit NAV@pending. Inspected the changed files and app/_layout.tsx, app/(onboarding)/_layout.tsx, app/trick.tsx, app/result.tsx, app.json and store/sessionActions.
+Commit `8262a6e`. Inspected the changed files and app/_layout.tsx, app/(onboarding)/_layout.tsx, app/trick.tsx, app/result.tsx, app.json and store/sessionActions.
 
 Changed app/(tabs)/_layout.tsx, app/(tabs)/center.tsx, app/(tabs)/flow.tsx, app/(tabs)/history.tsx, app/(tabs)/index.tsx, app/(tabs)/overview.tsx, app/(tabs)/profile.tsx, app/analyzing.tsx, app/capture.tsx, src/domain/__tests__/experience.test.ts, src/domain/experience.ts, src/ui/components/FilmActions.tsx.
 
@@ -55,3 +55,21 @@ npm run typecheck and npx vitest run on experience, authStore, skaterProfile and
 | OF-NAV-003 Stage eligibility selectors | OF-NAV-002. | VERIFIED | Reject unearned transitions and accept first makes. |
 | OF-NAV-004 Zero-Tab native shell | OF-NAV-003. | IMPLEMENTED | Camera entry, retained overview and shortcuts. Moved queue removal to processing. |
 | OF-NAV-005 Navigation verification | OF-NAV-004. | IMPLEMENTED | Automated navigation contracts pass. Native redirects, links and gestures untested. |
+
+## FILM
+
+Commit FILM@pending. Inspected the changed files and store/{inspectVideo,prepareVideo,reviewDraft,ownedMedia}, app/trick.tsx and domain/compression.
+
+Changed app/capture.tsx, app/review.tsx, src/domain/media.ts, src/store/enqueueClip.ts.
+
+npm run typecheck and npx vitest run on media, tricks, reviewDraft, prepareVideo and ownedMedia passed (24).
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-FILM-001 Existing camera integration audit | OF-NAV-005. | VERIFIED | Mapped CameraView → picker or recording → Review → owned copy → upload. |
+| OF-FILM-002 Native camera presentation | OF-FILM-001. | IMPLEMENTED | Native preview, elapsed time, recording cancel and controls. Device checks outstanding. |
+| OF-FILM-003 Media import | OF-FILM-001. | IMPLEMENTED | Reuse picker, cancellation and format guards. Decode selected video before staging. |
+| OF-FILM-004 Active trick switcher | OF-NAV-003. | IMPLEMENTED | Switch via catalog. Capture context follows the take through review. |
+| OF-FILM-005 Last valid coaching cue | OF-FILM-004. | DEFERRED | Await evidence selector in Battle integration. |
+| OF-FILM-006 Real preflight integration | OF-FILM-002 and OF-FILM-003. | IMPLEMENTED | Actual decode, track dimensions, duration and file size. No inferred board visibility. |
+| OF-FILM-007 Capture verification | Phase sequence | IMPLEMENTED | Automated checks passed. No native camera or library available. |

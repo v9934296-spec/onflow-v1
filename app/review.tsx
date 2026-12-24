@@ -18,7 +18,6 @@ import { compressionContract } from "@/domain/compression";
 import { enqueueClip } from "@/store/enqueueClip";
 import { mimeFromUri } from "@/domain/tricks";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
-import { useSessionStore } from "@/store/sessionStore";
 import { ConfirmDialog } from "@/ui/components/Form";
 import { MediaStage } from "@/ui/components/MediaStage";
 import { OnFlowButton } from "@/ui/components/OnFlowButton";
@@ -41,8 +40,8 @@ export default function ReviewScreen() {
   const insets = useSafeAreaInsets();
   const { take: takeId } = useLocalSearchParams<{ take?: string }>();
   const owner = useAuthStore((s) => s.userId);
-  const trick = useSessionStore((s) => s.trick);
-  const session = useSessionStore((s) => s.session);
+
+
   const confirmed = useSessionAttemptsStore((s) => s.confirmed);
   const pending = useSessionAttemptsStore((s) => s.pending);
   const [offerOriginal, setOfferOriginal] = useState(false);
@@ -54,6 +53,8 @@ export default function ReviewScreen() {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const clip = reviewDraft(takeId, owner);
+  const session = clip?.session;
+  const trick = clip?.trick;
 
   const attemptNumber =
     trick && session
@@ -129,6 +130,8 @@ export default function ReviewScreen() {
       }
       if (reviewDraft(takeId, useAuthStore.getState().userId) !== take) return;
       const localId = await enqueueClip({
+        session: take.session ?? null,
+        trick: take.trick ?? null,
         uri: prepared?.uri ?? take.uri,
         durationSeconds: prepared?.durationSeconds ?? take.durationSeconds,
         sizeBytes: prepared?.sizeBytes ?? take.sizeBytes,
@@ -185,8 +188,8 @@ export default function ReviewScreen() {
               formatFileSize(clip.sizeBytes),
               imported ? "Imported" : "Filmed",
             ]}
-            font="mono"
-            tone="tertiary"
+            font="monoLg"
+            tone="alum"
           />
         </View>
       </View>

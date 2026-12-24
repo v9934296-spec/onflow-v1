@@ -1,14 +1,15 @@
 import { mintSessionId, mintUserId } from "../domain/mappers/ids";
 import type { LocalId } from "../domain/types/ids";
-import type { OutboxRow } from "../domain/models";
+import type { OutboxRow, SelectedTrick, SkateSession } from "../domain/models";
 import { newLocalId, sealAccountMedia, upsertOutbox } from "./outbox";
 import { runOutboxRow } from "./upload";
 import { useAuthStore } from "./authStore";
-import { useSessionStore } from "./sessionStore";
 import { compressionContract } from "../domain/compression";
 import { persistOwnedClip } from "./ownedMedia";
 
 export async function enqueueClip(input: {
+  session: SkateSession | null;
+  trick: SelectedTrick | null;
   uri: string;
   durationSeconds: number;
   sizeBytes: number;
@@ -20,7 +21,7 @@ export async function enqueueClip(input: {
   if (!userId) return null;
   if (input.durationSeconds > compressionContract.maxDurationSeconds) return null;
   if (input.sizeBytes > compressionContract.maxBytes) return null;
-  const { session, trick } = useSessionStore.getState();
+  const { session, trick } = input;
   const localId = newLocalId();
   const localUri = await persistOwnedClip(input.uri, localId, input.mimeType, input.sizeBytes);
   if (!localUri) return null;

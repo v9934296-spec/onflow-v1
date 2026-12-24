@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Text, View, AppState } from "react-native";
+import { ScrollView, Text, View, AppState } from "react-native";
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system";
@@ -13,7 +13,7 @@ import { color, space, textStyle } from "@/ui/tokens";
 import { Button } from "@/ui/components/Button";
 import { RecordControl } from "@/ui/components/RecordControl";
 import { ErrorPanel } from "@/ui/components/States";
-import { Toast } from "@/ui/components/Toast";
+import { inspectVideo } from "@/store/inspectVideo";
 import { CameraScrims } from "@/ui/components/CameraScrims";
 import { AsphaltSurface } from "@/ui/components/AsphaltSurface";
 import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
@@ -106,7 +106,7 @@ function Film() {
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<ErrorKind | null>(null);
   const [lowStorage, setLowStorage] = useState(false);
-  const [largeFile, setLargeFile] = useState(false);
+  const discardRecording = useRef(false);
 
   useLeaveGuard(leaveDecision({ screen: "capture", recording }), () => undefined);
 
@@ -145,7 +145,7 @@ function Film() {
       return;
     }
     const sizeBytes = info.size;
-    if (sizeBytes > compressionContract.maxBytes * 0.8) setLargeFile(true);
+
     if (mediaKind !== "imported" && sizeBytes > compressionContract.maxBytes) {
       setError("clip_too_large");
       return;
@@ -163,7 +163,11 @@ function Film() {
       setError("clip_unsupported_type");
       return;
     }
-    const take = { uri, durationSeconds, sizeBytes, mediaKind, capturedAt };
+    const metadata = await inspectVideo(uri);
+    if (!active.current || useAuthStore.getState().userId !== owner) return;
+    if (!metadata) return setError("clip_unreadable");
+    if (metadata.duration > compressionContract.maxDurationSeconds) return setError("clip_too_long");
+    const take = { uri, durationSeconds: metadata.duration, sizeBytes, mediaKind, capturedAt, trick, session };
     const takeId = stageReview(owner, take);
     router.replace(`/review?take=${takeId}`);
   }
@@ -210,6 +214,8 @@ function Film() {
     return (
       <AsphaltSurface>
         <ScreenSafeArea style={{ padding: space.xl, justifyContent: "center", gap: space.md }}>
+          <ScrollView contentContainerStyle={{ gap: space.lg, flexGrow: 1, justifyContent: "center" }}>
+          <StageLabel>Film it</StageLabel>
           <Text style={{ ...textStyle.body, color: color.textPrimary }}>
             OnFlow needs camera and microphone access to record your attempt with sound. You can also choose a video from your library.
           </Text>
@@ -226,7 +232,7 @@ function Film() {
             variant="secondary"
             onPress={() => void openLibrary()}
           />}
-          <Button label="Session" variant="secondary" onPress={() => router.navigate("/flow")} />
+          </ScrollView>
         </ScreenSafeArea>
       </AsphaltSurface>
     );
@@ -236,7 +242,10 @@ function Film() {
     return (
       <AsphaltSurface>
         <ScreenSafeArea style={{ justifyContent: "center" }}>
-          <ErrorPanel kind="low_storage" onPrimary={() => setLowStorage(false)} />
+          <ErrorPanel kind="low_storage" onPrimary={() => {
+            void FileSystem.getFreeDiskStorageAsync().then(free => setLowStorage(free < LOW_STORAGE_BYTES))
+              .catch(() => setError("unknown"));
+          }} />
           <FilmActions />
           {setup ?? <Button
             label="Pick from library"
@@ -302,7 +311,7 @@ function Film() {
             style={{ ...textStyle.mono, color: color.textPrimary }}
           >
             {formatElapsed(elapsed)} / {compressionContract.maxDurationSeconds}S · TAP TO{" "}
-            {recording ? "STOP" : "START"}
+            {recording ? "STOP • REC" : "START"}
           </Text>
         </View>
         <View
@@ -316,9 +325,9 @@ function Film() {
             paddingHorizontal: space.lg,
           }}
         >
-          {largeFile ? (
-            <Toast body="This file is large. Over 100MB it won't upload." />
-          ) : null}
+          {!recording && <Text {...overlayScale} style={{ ...textStyle.instruction, color: color.textPrimary }}>
+            Keep your whole body and board in frame through the landing.
+          </Text>}
           {setup ?? <>
           <RecordControl
             recording={recording}
@@ -328,6 +337,7 @@ function Film() {
                 if (picking.current) return;
                 if (!recordingInFlight.current) {
                   // Acquire synchronously; state updates can lag rapid taps.
+                  discardRecording.current = false;
                   recordingInFlight.current = true;
                   setRecording(true);
                   startedAt.current = Date.now();
@@ -346,10 +356,14 @@ function Film() {
                         )
                       : compressionContract.maxDurationSeconds;
                     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+                    if (discardRecording.current) {
+                      if (clip?.uri) await FileSystem.deleteAsync(clip.uri, { idempotent: true });
+                      return;
+                    }
                     if (clip?.uri) await finish(clip.uri, seconds, "recorded");
                     else setError("clip_unreadable");
                   } catch {
-                    setError("clip_unreadable");
+                    if (!discardRecording.current) setError("clip_unreadable");
                   } finally {
                     startedAt.current = null;
                     recordingInFlight.current = false;
@@ -362,13 +376,17 @@ function Film() {
               })();
             }}
           />
-          <Button label="Library" disabled={recording} variant="secondary" onPress={() => void openLibrary()} />
-          <Button
-            label="Change trick"
-            variant="secondary"
-            disabled={recording}
-            onPress={() => void chooseTrick()}
-          />
+          {recording ? (
+            <Button label="Cancel recording" variant="secondary" onPress={() => {
+              discardRecording.current = true;
+              camera.current?.stopRecording();
+            }} />
+          ) : (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, justifyContent: "center" }}>
+              <OnFlowButton label="Library" size="compact" variant="secondary" onPress={() => void openLibrary()} />
+              <OnFlowButton label="Change trick" size="compact" variant="secondary" onPress={() => void chooseTrick()} />
+            </View>
+          )}
           </>}
         </View>
       </View>
