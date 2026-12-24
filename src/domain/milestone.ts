@@ -15,6 +15,9 @@ export function milestone(
     pending ||
     recorded !== "landed" ||
     current.outcome !== "landed" ||
+    !current.outcomeConfirmed ||
+    !current.captureTimeKnown ||
+    current.battleId !== current.sessionId ||
     current.state !== "ready" ||
     current.sealedUntil != null ||
     !current.sessionId ||
@@ -32,7 +35,7 @@ export function milestone(
       r.sealedUntil == null &&
       r.state === "ready" &&
       r.outcome === "landed" &&
-      !(Date.parse(r.capturedAt) > Date.parse(current.capturedAt)),
+      (!r.captureTimeKnown || !(Date.parse(r.capturedAt) > Date.parse(current.capturedAt))),
   );
   return earlierMake
     ? null

@@ -119,132 +119,26 @@ def build_attempt_compare_block(
 
     baseline_n = len(previous_rows)
     readiness_latest = str(latest_result.get("review_readiness") or "limited")
-    r_latest = READINESS_RANK.get(readiness_latest, 0)
-    landed_latest = _result_landed_str(latest_result)
-    pk_latest = latest_result.get("primary_issue_key") if isinstance(latest_result.get("primary_issue_key"), str) else None
-    pl_latest = latest_result.get("primary_issue_label") if isinstance(latest_result.get("primary_issue_label"), str) else None
-    bc_latest = latest_result.get("best_cue") if isinstance(latest_result.get("best_cue"), str) else None
-    bd_latest = latest_result.get("best_drill") if isinstance(latest_result.get("best_drill"), str) else None
-    tls_latest = latest_result.get("technical_limit_summary")
-    tls_latest = tls_latest if isinstance(tls_latest, str) else None
-
-    prev_ranks = [READINESS_RANK.get(str(r.review_readiness or ""), 0) for r in previous_rows]
-    avg_prev_r = sum(prev_ranks) / len(prev_ranks) if prev_ranks else 0.0
-    immediate = previous_rows[0]
-
-    improvements: list[str] = []
-    repeated_issues: list[str] = []
-    regressions: list[str] = []
-
-    # Improvements (max 2)
-    if r_latest > avg_prev_r + 0.49:
-        improvements.append(
-            "Review readiness looks stronger than your recent baseline for this trick — "
-            "the clip gave the model a clearer read."
-        )
-    landed_prev = [r.landed for r in previous_rows]
-    yes_prev = sum(1 for x in landed_prev if x == "yes")
-    if landed_latest == "yes" and yes_prev < (len(previous_rows) / 2):
-        improvements.append(
-            "Landing reads more made than most of your last few tries for this trick name."
-        )
-    if len(improvements) < 2 and pk_latest:
-        prev_keys = [r.primary_issue_key for r in previous_rows if r.primary_issue_key]
-        if prev_keys and pk_latest not in set(prev_keys):
-            improvements.append(
-                "The main coaching focus shifted compared with what kept showing up on your recent tries."
-            )
-
-    improvements = _dedupe_lines(improvements)[:2]
-
-    # Repeated issues (max 2)
-    if pk_latest:
-        repeat_count = sum(1 for r in previous_rows if r.primary_issue_key == pk_latest)
-        if repeat_count >= 1:
-            label = pl_latest or pk_latest.replace("_", " ")
-            repeated_issues.append(
-                f"{label} keeps showing up as the dominant focus across your recent attempts."
-            )
-    if len(repeated_issues) < 2 and pk_latest:
-        key_counts = Counter(r.primary_issue_key for r in previous_rows if r.primary_issue_key)
-        if key_counts:
-            top_k, top_c = key_counts.most_common(1)[0]
-            if top_c >= 2 and top_k == pk_latest:
-                lab = pl_latest or str(top_k).replace("_", " ")
-                line = f"Same repeat pattern ({lab}) is still central on this try."
-                if line not in repeated_issues:
-                    repeated_issues.append(line)
-    repeated_issues = _dedupe_lines(repeated_issues)[:2]
-
-    # Regressions (max 1)
-    if r_latest < READINESS_RANK.get(str(immediate.review_readiness or ""), 0):
-        regressions.append(
-            "Readiness for this clip is lower than your last attempt — treat specifics as less certain."
-        )
-    if not regressions:
-        if _landed_rank(landed_latest) < _landed_rank(immediate.landed):
-            regressions.append(
-                "Landing outcome looks rougher than your immediately previous attempt for this trick."
-            )
-    regressions = regressions[:1]
-
-    # Summary + best next focus
-    thin = baseline_n < 3
-    summary_parts: list[str] = []
-    if thin:
-        summary_parts.append(
-            f"Only {baseline_n} prior attempt(s) on record for this trick — this is a thin compare window."
-        )
-    summary_parts.append(
-        f"This try is stacked against your {baseline_n} most recent attempt(s) for “{trick_display_name}” you logged before."
-    )
-    if improvements:
-        summary_parts.append(" ".join(improvements[:1]))
-    elif repeated_issues:
-        summary_parts.append(repeated_issues[0])
-    else:
-        summary_parts.append(
-            "Pattern is mixed: keep naming the trick the same each upload so this read stays apples-to-apples."
-        )
-    compare_summary = " ".join(summary_parts).strip()
-    if len(compare_summary) > 720:
-        compare_summary = compare_summary[:719] + "…"
-
-    if pl_latest:
-        best_next_focus = (
-            f"Make your next session about one thing: {pl_latest.lower()} — adjust one mechanic at a time."
-        )
-    elif bc_latest:
-        best_next_focus = f"Next focus: rehearse the cue you’re seeing most — {bc_latest[:180]}"
-    else:
-        best_next_focus = (
-            "Next focus: repeat the same setup, then change one visible variable at a time "
-            "(speed, pop timing, or shoulders)."
-        )
-
+    # A stat row cannot establish the same phase, camera view or target.
+    # Preserve the historical fields but never label a changed focus as progress.
     latest_attempt: dict[str, Any] = {
         "job_id": job_id,
-        "landed": landed_latest,
+        "landed": _result_landed_str(latest_result),
         "review_readiness": readiness_latest,
-        "primary_issue_key": pk_latest,
-        "primary_issue_label": pl_latest,
-        "best_cue": bc_latest,
-        "best_drill": bd_latest,
-        "technical_limit_summary": tls_latest,
         "created_at": latest_created_at_iso,
     }
 
     return {
-        "compare_available": True,
+        "compare_available": False,
         "trick_name": trick_display_name,
         "baseline_window_count": baseline_n,
         "latest_attempt": latest_attempt,
         "previous_attempts": [_serialize_previous_row(r) for r in previous_rows],
-        "improvements": improvements,
-        "repeated_issues": repeated_issues,
-        "regressions": regressions,
-        "compare_summary": compare_summary,
-        "best_next_focus": best_next_focus,
+        "improvements": [],
+        "repeated_issues": [],
+        "regressions": [],
+        "compare_summary": "This history lacks matching views of the same movement.",
+        "best_next_focus": None,
     }
 
 
@@ -289,58 +183,15 @@ def build_compare_payload(rows: list[TrickStatModel], trick_name: str) -> dict[s
 
     trend = _trend(prev_baseline)
 
-    window4 = rows[: 1 + MAX_PRIOR_FOR_COMPARE]
-    keys_ordered = [r.primary_issue_key for r in window4 if r.primary_issue_key]
-    cnt = Counter(keys_ordered)
-    lk = latest.primary_issue_key
-    repeated_issue_keys = sorted(
-        {k for k, c in cnt.items() if c >= 2 and k == lk},
-    )
-
-    old_keys = {r.primary_issue_key for r in prev_baseline if r.primary_issue_key}
-    latest_key = latest.primary_issue_key
-    improving_issue_keys = sorted([k for k in old_keys if k and k != latest_key])
-
-    stable_strength_summary: str | None = None
-    landed_yes_usable = sum(
-        1 for r in window4 if r.landed == "yes" and r.review_readiness == "usable"
-    )
-    if landed_yes_usable >= 2:
-        stable_strength_summary = "Consistent usable landings in recent tries for this trick."
-
-    # compare_summary
-    lines: list[str] = []
-    if latest.landed == "yes" and trend["last_5_landed_no"] >= trend["last_5_landed_yes"]:
-        lines.append("Landing outcome looks stronger than most recent prior attempts.")
-    if repeated_issue_keys and latest_key:
-        lines.append(
-            f"The latest attempt still echoes a repeating focus: "
-            f"{latest.primary_issue_label or latest_key}."
-        )
-    if improving_issue_keys:
-        lines.append("Some earlier focus areas are less prominent on the latest attempt.")
-    if prev_baseline and READINESS_RANK.get(latest.review_readiness, 0) > READINESS_RANK.get(
-        prev_baseline[0].review_readiness, 0
-    ):
-        lines.append("Readiness improved versus the immediately previous attempt.")
-    if not lines:
-        compare_summary = (
-            "Latest attempt fits your recent pattern; more clips will sharpen the compare read."
-        )
-    else:
-        compare_summary = " ".join(lines)
-        if not compare_summary.endswith("."):
-            compare_summary += "."
-
     return {
         "trick_name": clean,
-        "compare_available": True,
+        "compare_available": False,
         "latest_attempt": attempt_to_dict(latest),
         "baseline_window_count": baseline_window_count,
-        "repeated_issue_keys": repeated_issue_keys,
-        "improving_issue_keys": improving_issue_keys,
-        "stable_strength_summary": stable_strength_summary,
-        "compare_summary": compare_summary,
+        "repeated_issue_keys": [],
+        "improving_issue_keys": [],
+        "stable_strength_summary": None,
+        "compare_summary": "History alone cannot verify a change in technique.",
         "trend": trend,
     }
 
@@ -548,21 +399,7 @@ def build_session_payload(
                 practice = r.best_drill
                 break
 
-    # what_improved: compare first vs second half of session by issue repetition
-    mid = total // 2
-    first_half = rows_sorted[:mid] if mid else []
-    second_half = rows_sorted[mid:] if mid else rows_sorted
-    c1 = Counter(x.primary_issue_key for x in first_half if x.primary_issue_key)
-    c2 = Counter(x.primary_issue_key for x in second_half if x.primary_issue_key)
     what_improved = None
-    if first_half and second_half:
-        if sum(c2.values()) < sum(c1.values()) or sum(
-            1 for r in second_half if r.landed == "yes"
-        ) > sum(1 for r in first_half if r.landed == "yes"):
-            what_improved = (
-                "Later tries in this session show fewer repeating focus issues or better landings "
-                "than earlier tries."
-            )
 
     summary_confidence: str = "usable"
     if usable_clips < 2 or (limited_clips + insufficient_clips) >= max(1, total - 1):
@@ -712,30 +549,6 @@ def build_session_recap_payload(
         late_session_dropoff = "No obvious late-session dropoff."
 
     strongest_progress_area: str | None = None
-    best_delta = 0.0
-    best_trick_for_progress: str | None = None
-    for tname, trows in by_trick.items():
-        if len(trows) < 2:
-            continue
-        ts = sorted(trows, key=lambda r: r.created_at)
-        m = max(1, len(ts) // 2)
-        a, b = ts[:m], ts[m:]
-        y1 = sum(1 for r in a if r.landed == "yes") / len(a) if a else 0.0
-        y2 = sum(1 for r in b if r.landed == "yes") / len(b) if b else 0.0
-        d = y2 - y1
-        if d > best_delta + 1e-6:
-            best_delta = d
-            best_trick_for_progress = tname
-    if best_trick_for_progress and best_delta > 0.01:
-        strongest_progress_area = (
-            f"{_trick_display_name(best_trick_for_progress)} showed clearer landing signals later in "
-            "this session than on your first tries in the same visit."
-        )
-    elif second_half and r2 > r1 + 0.01:
-        strongest_progress_area = (
-            "Overall review readiness improved in the second half of the session versus the first attempts."
-        )
-
     best_trick_of_session: str | None = None
     best_score: tuple[float, int, int] | None = None
     for tname, trows in by_trick.items():

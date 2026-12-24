@@ -1,5 +1,5 @@
 import { milestone } from "../milestone";
-import { compare, selectBaseline } from "../delta";
+import { selectBaseline } from "../delta";
 import { battle } from "../battle";
 import { expect, it } from "vitest";
 import { groupByTrick, historyEntries } from "../history";
@@ -81,17 +81,23 @@ it("restores the latest eligible battle cue, scoped to owner, session, trick and
     cue: "Center your weight",
     drill: null,
   };
-  const a = { ...local, sessionId: mintSessionId("s"), coaching: [item] };
+  const a = {
+    ...local,
+    sessionId: mintSessionId("s"),
+    battleId: mintSessionId("s"),
+    outcomeConfirmed: true,
+    coaching: [item],
+  };
   const newer = { ...a, localId: mintLocalId("later"), capturedAt: "2026-10-04T00:00:00Z", coaching: [] };
   const read = (rows: OutboxRow[]) => battle(rows, "owner", "s", local.trick!);
-  expect(read([a]).cue).toBe(item.cue);
+  expect(read([a]).cue).toBeNull(); // A legacy cue alone cannot validate a frame.
   expect(read([newer, a]).cue).toBeNull();
   expect(read([{ ...newer, state: "analyzing", outcome: null }, a])).toEqual({
     count: 2,
     makes: 0,
     misses: 1,
     pending: ["later"],
-    cue: item.cue,
+    cue: null,
   });
   expect(
     read([
@@ -130,10 +136,14 @@ it("keeps pending and failed clips without recycling an old observation", () => 
   }
 });
 
-it("compares only matching landing reviews, regardless of outcome or direction of change", () => {
-  function take(id: string, day: number, rating: number | null, model = "same") {
+it("never compares historical ratings tagged only with a provider", () => {
+  const sessionId = mintSessionId("s");
+  function take(id: string, day: number, rating: number) {
     return {
       ...local,
+      sessionId,
+      battleId: sessionId,
+      captureTimeKnown: true,
       localId: mintLocalId(id),
       clipId: mintClipId(id),
       capturedAt: `2026-01-0${day}T00:00:00Z`,
@@ -146,37 +156,42 @@ it("compares only matching landing reviews, regardless of outcome or direction o
           cue: null,
           drill: null,
           rating,
-          model,
+          model: "gemini",
         },
       ],
     };
   }
-  const a = take("a", 1, 4);
-  const b = take("b", 2, 7);
-  const c = take("c", 3, 6);
-  expect(compare(a, b)?.change).toBe("improved");
-  expect(compare(b, { ...c, outcome: "landed" })?.change).toBe("worsened");
-  expect(compare(a, take("b", 2, 4))?.change).toBe("unchanged");
-  expect(compare(a, take("b", 2, null))?.change).toBe("indeterminate");
-  expect(compare(a, take("b", 2, 8, "different"))?.change).toBe("indeterminate");
-  expect(selectBaseline([b, a], c)?.previous.clipId).toBe("b");
-  expect(selectBaseline([], c)).toBeNull();
-  for (const other of [
-    b,
-    { ...a, coaching: [] },
-    { ...a, ownerUserId: mintUserId("else") },
-    { ...a, trick: { ...a.trick!, stance: null } },
-    { ...a, trick: { ...a.trick!, direction: null } },
-    { ...a, trick: { ...a.trick!, trickId: mintTrickId("other") } },
-    { ...a, coaching: [{ ...a.coaching[0]!, target: "balance" as const }] },
-    { ...a, coaching: [{ ...a.coaching[0]!, limited: true }] },
-  ])
-    expect(compare(other, b).change).toBe("incompatible");
+  const first = take("a", 1, 4);
+  for (const score of [2, 4, 8]) {
+    const second = { ...take("b", 2, score), baselineId: first.localId };
+    expect(selectBaseline([first], second)).toBeNull();
+  }
+});
+
+it("opens unapproved takes for review without counting a submitted attempt", () => {
+  const draft = {
+    ...local,
+    state: "review" as const,
+    outcome: null,
+    clipId: null,
+    sessionId: mintSessionId("s"),
+  };
+  expect(historyEntries([draft], [], [], new Set())[0]?.href).toBe("/review?take=take");
+  expect(battle([draft], "owner", "s", local.trick!).count).toBe(0);
 });
 
 it("qualifies a first recorded make without assuming an earlier miss or mechanical improvement", () => {
-  const made = { ...local, sessionId: mintSessionId("s"), outcome: "landed" as const };
+  const made = {
+    ...local,
+    outcomeConfirmed: true,
+    captureTimeKnown: true,
+    battleId: mintSessionId("s"),
+    sessionId: mintSessionId("s"),
+    outcome: "landed" as const,
+  };
   const older = { ...made, localId: mintLocalId("earlier"), capturedAt: "2026-01-01T00:00:00Z" };
+  expect(milestone({ ...made, outcomeConfirmed: false }, [made], "landed", false)).toBeNull();
+  expect(milestone({ ...made, captureTimeKnown: false }, [made], "landed", false)).toBeNull();
   expect(milestone(made, [made], "landed", false)).toContain("First recorded make");
   expect(milestone(made, [older], "landed", false)).toBeNull();
   expect(milestone(made, [{ ...older, ownerUserId: mintUserId("other") }], "landed", false)).toBeTruthy();

@@ -89,9 +89,10 @@ export const useSessionStore = create<SessionSlice>((set) => ({
   hydrateFromKv: () => {
     const userId = useAuthStore.getState().userId;
     const pendingEnds = userId ? readEnds(userId) : [];
+    const session = userId ? readJson<SkateSession>(kvUserKeys.activeSession(userId)) : null;
     set({
-      trick: userId ? readJson<SelectedTrick>(kvUserKeys.selectedTrick(userId)) : null,
-      session: userId ? readJson<SkateSession>(kvUserKeys.activeSession(userId)) : null,
+      trick: userId && session ? readJson<SelectedTrick>(kvUserKeys.selectedTrick(userId)) : null,
+      session,
       pendingEnds,
       pendingEnd: pendingEnds[0] ?? null,
       hydrating: false,

@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from app.schemas.canvas import Observation
 
 
 class GeminiQualitySignal(BaseModel):
@@ -73,6 +74,16 @@ class GeminiExpectedMechanics(BaseModel):
 
 
 class GeminiClipAnalysis(BaseModel):
+    frame_observation: Observation | None = None
+
+    @field_validator("frame_observation", mode="before")
+    @classmethod
+    def _optional_frame(cls, value):
+        try:
+            return Observation.model_validate(value)
+        except ValidationError:
+            return None
+
     review_summary: str = Field(min_length=20, max_length=1200)
     strengths: _Strengths
     improvement_areas: _Improvements

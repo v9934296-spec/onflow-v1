@@ -1,4 +1,4 @@
-import { observations } from "./coaching";
+import { readEvidence } from "./canvas";
 import type { AnalysisResult, AttemptOutcome } from "./models";
 
 export type Stage = "film" | "understand" | "measure" | "land";
@@ -9,12 +9,16 @@ export function eligibility(
   comparable: boolean,
 ) {
   const completed = result?.status === "completed";
-  const evidence = completed ? observations(result) : [];
-  const understand = evidence.length > 0;
+  const understand = readEvidence(result).tier !== "unusable";
   return {
     film: true,
     understand,
-    measure: comparable && evidence.some((item) => !item.limited && item.target === "landing_control"),
+    measure:
+      comparable &&
+      completed &&
+      !!result.frame &&
+      result.readiness === "usable" &&
+      !result.uncertaintyNotes.length,
     land: outcome === "landed",
     recovery: completed && !understand,
   };

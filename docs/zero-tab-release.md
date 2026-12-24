@@ -6,13 +6,13 @@
 
 The tabbed dashboard has moved to Overview. Film opens on the existing Expo camera and presents the active trick, a battle cue when eligible, and actions for the session, tape, account and overview. Permission recovery still allows library selection. A recording or import passes a real file check and video probe before Review. Review carries the filmed trick and session into the existing durable queue. A pending upload can be left without losing the queue entry.
 
-Understand uses the original video. The client selects an observation, a landing-contact view or a practice drill from references to validated mechanics. No model-generated UI executes. Progression Tape merges authenticated history with owned local receipts. Measure uses the most recent eligible prior local clip, matched by owner, trick, selected stance, direction and landing phase. It presents independent playback and distinguishes whole review ratings from physical change. Land records the skater’s call even without a baseline. First-make copy applies only to matching recorded local clips in this session.
+Review now saves an unapproved draft on the phone. Upload requires explicit approval. Understand uses the submitted footage and the native event registry from [earned progression](earned-progression.md). The tape shows owned drafts alongside local receipts and authenticated history. Measure checks the prior take pinned at approval, with known filming order, distinct sources, the same owner, battle, trick, stance, direction, event family, camera view and frame dimensions. The skater must check both frames before synchronized playback or an event comparison. Provider names, ratings and outcomes cannot establish a shift. Land records the skater’s call without requiring a baseline.
 
-See the [implementation ledger](zero-tab-ledger.md) for task status, file lists, inspection scope and commits. The full source diff starts at `33f1525`. No runtime dependencies, migrations, paid builds, infrastructure changes, pricing changes, deployments or merges. The feature branch started two commits behind main. Integration with those changes remains unverified.
+See the [implementation ledger](zero-tab-ledger.md) for task status, file lists, inspection scope and commits. PR #51 now includes the prior earned-coaching work from main at `9aa2126`. Review the feature diff against that base. No new runtime dependency, migration, paid build, pricing change, production operation or merge into main.
 
 ## Protected integrations
 
-- Runtime parsing and the clip mapper now admit optional issue identifiers and structured actionable cues from the existing response. Malformed optional coaching cannot invalidate an otherwise usable observation. The API, model prompts, worker and generated OpenAPI contract are unchanged.
+- Runtime parsing and the clip mapper now admit optional issue identifiers and structured actionable cues from the existing response. Malformed optional coaching cannot invalidate an otherwise usable observation. The API, prompts, worker and OpenAPI contract match main at `9aa2126`, including its optional frame observation and upload attempt key. Confirm the API and worker versions before testing on staging.
 - Enqueue consumes the capture snapshot. Outbox rows add optional evidence data for restart recovery, with no signed URLs in that projection. Ownership, sealing, deletion and retention use the existing row lifecycle. Review the extra local evidence retention on a device before release.
 - Reconciliation hydrates the outcome queue when no dashboard has mounted. Existing authentication, billing, quota, retry and consent services remain in place. The server accepts immutable attempt replays. The user can override the engine before saving. Editing accepted server outcomes is outside this contract.
 - The prior dashboard, manual session logging, trick catalog, onboarding, profile, personalization, account management, history modes and paywall remain reachable in source. Queue removal moved to the processing screen. Remote cancellation is not promised.
@@ -39,8 +39,8 @@ PASS applies to the named automated check only. BLOCKED means live or native evi
 | Duplicate charging prevention | BLOCKED | Quota and retry tests only. No real credit reconciliation |
 | User outcome overrides | PASS | outcome and sessionAttempts test skater call and immutable replay |
 | First-attempt make | PASS | experience and history tests require no prior miss |
-| Valid comparison | PASS | history tests cover rating direction, ties and latest eligible baseline |
-| Invalid comparison | PASS | history tests reject wrong owner, stance, direction, trick, phase, insufficient evidence and self |
+| Valid comparison | PASS | canvas tests cover pinned capture order, observed event direction, ties and conflicting scores |
+| Invalid comparison | PASS | canvas and history tests withhold changes for provider labels alone, unverified frames, incompatible pairs, duplicates and substituted baselines |
 | Breakthrough eligibility | PASS | history tests exclude pending, missed, earlier make and missing receipt |
 | Authentication | BLOCKED | authStore tests only. Apple login and expiry on device outstanding |
 | Account isolation | BLOCKED | sessionIsolation and outbox tests only. Native switch and media purge outstanding |
@@ -74,8 +74,8 @@ The founder supplied a ten-screen image after the initial implementation. iOS is
 | Splash / brand | Orange vector mark and wordmark on the dark loading and Apple sign-in surfaces. Original photo and final brand artwork were unavailable. No fabricated skate footage. |
 | Film It | Compact menu, trick and stance, torch, Record and Import controls, red shutter, front/back switching. The FLM button opens an iOS action sheet. |
 | Processing | In-progress activity indicator and real queue states. The service does not expose separate movement and coaching percentages or a verified 5–10 s estimate. |
-| Understand It | Native video controls, observation, optional correction and drill. A drill appears only with a linked suggestion. |
-| Measure the Shift | Previous/current selections with local stills and one player. No pop height, flick timing or physical change percentage is inferred from an outcome. |
+| Understand It | Native video, event frame when available, locally selected guidance and a limited observation or recovery view when evidence is weaker. |
+| Measure the Shift | Split replay of the pinned pair, phase confirmation and optional ghost overlay after a second alignment check. No inferred heights, angles or percentages. |
 | Land It | Recorded call, scoped first-make card, repeat and next-trick controls. |
 | Battle Mode | Saved clip count, confirmed calls and pending clips. Ring represents fraction with synced calls, independent of success. |
 | Progression Tape | Real trick filters over loaded history, scoped make/miss labels and optional owned thumbnails. |
@@ -90,13 +90,13 @@ Rechecked the diff against the ticket, existing route inventory, server schemas,
 
 The review identified several migration risks. The cold-start outcome queue needed restoration without Overview. Unqualified historical attempt numbers could mislead. A malformed optional cue could suppress an entire result. Long cues and recording controls could overlap. The implementation now restores the queue, omits those numbers, discards malformed optional data and gives the camera controls a separate layout region with scrolling cue text. Re-run the device protocol before retiring old code.
 
-No validated frame selection, timed phases, foot coordinates, axis calibration or alignment exists in the inspected clip contract. PhaseTimeline, GripTapeMap, AxisFrameLock, ghost overlays and synchronized playback remain unavailable. A landing review is not a spatial measurement. The text and issue matching rules are conservative heuristics. They can reject a valid cue or miss a misleading statement. Tested schema integrity cannot establish model accuracy. Historical comparison requires locally saved evidence. Older receipts can acquire it on reopening. Remote footage can be absent after server cleanup.
+The integrated worker can check a model-selected frame for decode, timing and source identity. These checks cannot validate the model’s interpretation. PhaseTimeline marks a catch event. GripTapeMap and AxisFrameLock are categorical illustrations. Exact foot coordinates and calibrated angles remain unavailable. Synced replay requires manual phase confirmation, and ghost mode requires a separate spatial check. Review framing, drift and interpretation against labelled footage on a physical iPhone. Legacy receipts without frame evidence or a pinned baseline cannot earn a comparison.
 
 **Performance** is UNMEASURED for camera response, preflight p95 (target below 500 ms), analysis median (target below 10 s), playback response, rendering overhead and device request counts. Sample size is zero for each. On device, time capture completion to review availability and supported-clip submission to completed analysis separately. Report the device, build, clip properties, connection, sample counts, failures and both distributions. Check foreground and resumed request traces for duplicate work. No production traffic was generated.
 
 ## Rollback
 
-Keep the PR in draft. To unwind on a review branch, revert the migration commits newest first, retaining the existing durable clips and queue. The additional outbox property is optional. Older clients may drop the coaching projection when rewriting rows. Exercise upgrade and rollback with pending attempts before rollout. No server rollback is required.
+Keep the PR unmerged. To roll back this feature, test the prior main revision `9aa2126` on a review branch while preserving queued media, draft rows and pending outcomes. That revision understands the review state. Earlier clients may mishandle those rows. No server rollback is required for this PR’s changes relative to that base.
 
 ## Verification record
 
@@ -105,3 +105,12 @@ Keep the PR in draft. To unwind on a review branch, revert the migration commits
 - The Android JS export passed before the iPhone pass using a project-local output directory after Expo rejected an external output path. Android was not the final visual target.
 - Native installation, Maestro smoke, iOS camera, AVFoundation thumbnail decoding, live uploads, Apple auth, store transactions and native performance are unverified. No Xcode or connected iPhone was available. No paid build requested.
 - After the iPhone reference changes at `eb19fd3`, `npm run verify:phase0` passed, including 223 tests in 40 files, and `CI=1 npm run bundle:ios -- --max-workers 2` exported the iOS JavaScript bundle. This verifies Metro packaging only.
+
+## PR #51 integration verification
+
+The merge of main `9aa2126` into the feature branch supersedes the earlier independent-playback comparison. The [review finding](https://github.com/v9934296-spec/onflow-v1/pull/51#discussion_r5044292228) identified that the API supplies a provider label in the model field. The app no longer compares ratings, even if two labels match. Only compatible observed events can contribute to DeltaSync.
+
+- `npm run verify:phase0` passed all checks, including 264 client tests in 42 suites.
+- `ONFLOW_PYTHON=/workspace/scratch/env/bin/python npm run api:test` passed 542 tests with 4 skipped and 3 warnings.
+- `CI=1 npm run bundle:ios -- --max-workers 2` exported the iOS JS bundle with 1,357 modules. No Swift build or device verification.
+- The API, generated OpenAPI contract and dependency manifests match the integrated base. Recheck installed clients, deployed API compatibility and real video evidence before distribution.

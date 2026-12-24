@@ -1,5 +1,6 @@
 import { observations } from "../domain/coaching";
 import type { AnalysisResult } from "../domain/models";
+import { stopUploads } from "./nativeTransfers";
 import { isTerminal } from "../domain/outbox";
 import { mintLocalId } from "../domain/mappers/ids";
 import type { LocalId } from "../domain/types/ids";
@@ -9,21 +10,30 @@ import { kv, kvKeys } from "./kv";
 const SCHEMA_VERSION = 1;
 const rows = new Map<string, OutboxRow>();
 let hydrated = false;
-
-let revision = 0;
 const listeners = new Set<() => void>();
-
 export function subscribeOutbox(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
 
+export function ownedSnapshot(owner: string | null): OutboxRow[] {
+  ensureHydrated();
+  return [...rows.values()].filter((r) => r.ownerUserId === owner && r.sealedUntil == null);
+}
+
+export function getDraft(id?: string, owner?: string | null) {
+  ensureHydrated();
+  const row = id ? rows.get(id) : null;
+  return row && row.ownerUserId === owner && row.state === "review" && row.sealedUntil == null ? row : null;
+}
+
+let revision = 0;
 export const outboxRevision = () => revision;
 
 function persist(): void {
   kv.set(kvKeys.outbox, JSON.stringify([...rows.values()]));
   revision++;
-  listeners.forEach(listener => listener());
+  for (const notify of listeners) notify();
 }
 
 function ensureHydrated(): void {
@@ -57,6 +67,11 @@ export async function upsertOutbox(row: OutboxRow): Promise<void> {
   if (row.schemaVersion !== SCHEMA_VERSION) throw new Error("Unsupported outbox version");
   const previous = rows.get(row.localId);
   if (previous && previous.ownerUserId !== row.ownerUserId) throw new Error("Outbox ownership mismatch");
+  if (previous && (previous.state === "cancelled" || previous.sealedUntil != null ||
+      (previous.state !== "review" && previous.baselineId !== row.baselineId) ||
+      previous.battleId !== row.battleId || previous.trick?.trickId !== row.trick?.trickId ||
+      previous.trick?.stance !== row.trick?.stance || previous.trick?.direction !== row.trick?.direction ||
+      (previous.state === "ready" && row.state !== "ready"))) throw new Error("Stale attempt update");
   rows.set(row.localId, row);
   try {
     persist();
@@ -77,11 +92,11 @@ export function reconcileOutcomes(userId: string, accepted: Attempt[], rejected:
     const localId = attempt.id.slice(5);
     const row = rows.get(localId);
     if (!row || row.ownerUserId !== userId || row.sealedUntil != null ||
-        row.sessionId !== attempt.sessionId || row.state !== "ready") return;
+        row.sessionId !== attempt.sessionId || (row.trick && row.trick.trickId !== attempt.trickId) || row.state !== "ready") return;
     const outcome = confirmed ? attempt.outcome : null;
-    if (row.outcome === outcome) return;
+    if (row.outcome === outcome && row.outcomeConfirmed === confirmed) return;
     changed.set(localId, row);
-    rows.set(localId, { ...row, outcome });
+    rows.set(localId, { ...row, outcome, outcomeConfirmed: confirmed });
   };
   accepted.forEach((attempt) => update(attempt, true));
   rejected.forEach((attempt) => update(attempt, false));
@@ -104,13 +119,13 @@ export async function listOutboxForUser(userId: string): Promise<OutboxRow[]> {
 }
 
 export function ownedRows(userId: string): OutboxRow[] {
-  ensureHydrated();
-  return [...rows.values()].filter((row) => row.ownerUserId === userId && row.sealedUntil == null);
+  return ownedSnapshot(userId);
 }
 
 export async function listRecoverable(userId: string): Promise<OutboxRow[]> {
   return (await listOutboxForUser(userId)).filter(
     (row) =>
+      row.state !== "review" &&
       row.state !== "ready" &&
       row.state !== "cancelled" &&
       row.state !== "failed_permanent",
@@ -121,8 +136,9 @@ export async function listRecoverable(userId: string): Promise<OutboxRow[]> {
 export async function cancelOutbox(localId: string, ownerUserId: string): Promise<void> {
   ensureHydrated();
   const row = rows.get(localId);
-  if (!row || row.ownerUserId !== ownerUserId || isTerminal(row)) return;
+  if (!row || row.ownerUserId !== ownerUserId || row.sealedUntil != null || isTerminal(row)) return;
   await upsertOutbox({ ...row, state: "cancelled", errorKind: null });
+  stopUploads(ownerUserId, localId);
 }
 
 export async function sealedRowsForOtherAccount(signedInUserId: string): Promise<OutboxRow[]> {
@@ -135,6 +151,7 @@ export const RETENTION_DAYS = 30;
 
 export function sealAccountMedia(userId: string, now = Date.now()) {
   ensureHydrated();
+  stopUploads(userId);
   const sealedUntil = now + RETENTION_DAYS * 86_400_000;
   for (const [id, row] of rows) {
     if (row.ownerUserId === userId && row.sealedUntil == null) {
@@ -144,11 +161,11 @@ export function sealAccountMedia(userId: string, now = Date.now()) {
   persist();
 }
 
-async function removeOwnedCopy(row: OutboxRow) {
+export async function removeOwnedCopy(row: OutboxRow) {
   const fs = await import("expo-file-system");
   if (!fs.documentDirectory) throw new Error("Documents unavailable");
   const extension = row.mimeType === "video/quicktime" ? "mov" : "mp4";
-  const owned = `${fs.documentDirectory}onflow/queued-clips/${encodeURIComponent(row.localId)}.${extension}`;
+  const owned = `${fs.documentDirectory}onflow/queued-clips/${encodeURIComponent(row.preparedCopy ? `${row.localId}-prepared` : row.localId)}.${extension}`;
   // A legacy library reference, even with a forged relative path, isn't ours.
   if (row.localUri === owned) await fs.deleteAsync(owned, { idempotent: true });
 }
@@ -179,6 +196,7 @@ export async function restoreAccountMedia(userId: string | null, now = Date.now(
 
 export async function purgeOutboxForUser(userId: string): Promise<void> {
   ensureHydrated();
+  stopUploads(userId);
   // Seal every row durably before the first file operation. Expired seals
   // are only eligible for deletion, even if this account signs back in.
   for (const [id, row] of rows) {
@@ -219,8 +237,10 @@ export function refreshCoaching(owner: string, localId: string, result: Analysis
   if (!row || row.ownerUserId !== owner || row.sealedUntil != null || row.state !== "ready"
     || row.clipId !== result.clipId || result.status !== "completed") return;
   const coaching = observations(result);
-  if (JSON.stringify(row.coaching) === JSON.stringify(coaching)) return;
-  rows.set(localId, { ...row, coaching });
+  const analysis = { ...result, videoPlaybackUrl: null, thumbnailUrl: null };
+  if (JSON.stringify(row.coaching) === JSON.stringify(coaching) &&
+      JSON.stringify(row.analysis) === JSON.stringify(analysis)) return;
+  rows.set(localId, { ...row, coaching, analysis });
   try {
     persist();
   } catch (error) {

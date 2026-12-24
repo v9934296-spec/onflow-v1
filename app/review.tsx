@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import * as FileSystem from "expo-file-system";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { leaveDecision } from "@/domain/leaveGuard";
-import { formatClipLength, formatFileSize, isLocalMediaUri, mayDeleteWorkingFile } from "@/domain/media";
+import {
+  formatClipLength,
+  formatFileSize,
+  isLocalMediaUri,
+} from "@/domain/media";
 import { useAuthStore } from "@/store/authStore";
-import { releaseReview, reviewDraft } from "@/store/reviewDraft";
+import { discardDraft } from "@/store/reviewDraft";
+import { getDraft } from "@/store/outbox";
 import { prepareVideo } from "@/store/prepareVideo";
 import { compressionContract } from "@/domain/compression";
 import { enqueueClip } from "@/store/enqueueClip";
-import { mimeFromUri } from "@/domain/tricks";
+
+
 import { ConfirmDialog } from "@/ui/components/Form";
 import { MediaStage } from "@/ui/components/MediaStage";
 import { OnFlowButton } from "@/ui/components/OnFlowButton";
@@ -33,7 +39,8 @@ export default function ReviewScreen() {
   const insets = useSafeAreaInsets();
   const { take: takeId } = useLocalSearchParams<{ take?: string }>();
   const owner = useAuthStore((s) => s.userId);
-
+  const draft = getDraft(takeId, owner);
+  const trick = draft?.trick;
   const [offerOriginal, setOfferOriginal] = useState(false);
   const [busy, setBusy] = useState(false);
   const enqueueInFlight = useRef(false);
@@ -42,18 +49,17 @@ export default function ReviewScreen() {
   const [fileExists, setFileExists] = useState<boolean | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
-  const clip = reviewDraft(takeId, owner);
-  const trick = clip?.trick;
+  const clip = draft && draft.mediaKind !== "derivative" ? draft : null;
 
   useEffect(() => {
     if (!clip) return;
-    if (!isLocalMediaUri(clip.uri)) {
+    if (!isLocalMediaUri(clip.localUri)) {
       setFileExists(true);
       return;
     }
     setFileExists(null);
     let cancelled = false;
-    void FileSystem.getInfoAsync(clip.uri)
+    void FileSystem.getInfoAsync(clip.localUri)
       .then((info) => {
         if (!cancelled) setFileExists(info.exists);
       })
@@ -68,7 +74,7 @@ export default function ReviewScreen() {
   const reviewLeave = leaveDecision({
     screen: "review",
     busy,
-    mediaKind: clip?.mediaKind,
+    mediaKind: clip?.mediaKind === "recorded" ? "recorded" : "imported",
   });
   useLeaveGuard(clip ? reviewLeave : "allow", () => setConfirmDiscard(true));
 
@@ -83,21 +89,12 @@ export default function ReviewScreen() {
   const take = clip;
   const imported = take.mediaKind === "imported";
 
-  /** Retake and confirmed cancel discard a file OnFlow recorded. A library original is never touched. */
   async function discardWorkingFile() {
-    if (reviewDraft(takeId, useAuthStore.getState().userId) !== take) return;
-    releaseReview(takeId, owner);
-    if (!mayDeleteWorkingFile(take.mediaKind)) return;
-    try {
-      await FileSystem.deleteAsync(take.uri, { idempotent: true });
-    } catch {
-      // Storage cleanup is best effort; it never blocks the skater.
-    }
+    await discardDraft(take);
   }
 
   async function accept(useOriginal = false) {
-    if (enqueueInFlight.current || !owner || reviewDraft(takeId, useAuthStore.getState().userId) !== take)
-      return;
+    if (enqueueInFlight.current || !owner || getDraft(takeId, useAuthStore.getState().userId) !== take) return;
     enqueueInFlight.current = true;
     setBusy(true);
     setFailed(false);
@@ -106,59 +103,47 @@ export default function ReviewScreen() {
     try {
       if (!useOriginal) {
         try {
-          prepared = await prepareVideo(take.uri);
+          prepared = await prepareVideo(take.localUri);
         } catch {
           if (take.sizeBytes <= compressionContract.maxBytes) setOfferOriginal(true);
           else setFailed(true);
           return;
         }
       }
-      if (reviewDraft(takeId, useAuthStore.getState().userId) !== take) return;
-      const localId = await enqueueClip({
-        session: take.session ?? null,
-        trick: take.trick ?? null,
-        uri: prepared?.uri ?? take.uri,
-        durationSeconds: prepared?.durationSeconds ?? take.durationSeconds,
-        sizeBytes: prepared?.sizeBytes ?? take.sizeBytes,
-        mimeType: prepared ? "video/mp4" : mimeFromUri(take.uri),
-        mediaKind: take.mediaKind,
-        capturedAt: imported && prepared?.capturedAt ? prepared.capturedAt : take.capturedAt,
-      });
-      if (!localId) {
-        setFailed(true);
-        return;
-      }
-      releaseReview(takeId, owner);
+      if (getDraft(takeId, useAuthStore.getState().userId) !== take) return;
+      const localId = prepared
+        ? await enqueueClip(take, { kind: "prepared", video: prepared })
+        : useOriginal && takeId ? await enqueueClip(take, { kind: "original", takeId }) : null;
+      if (!localId) { setFailed(true); return; }
       if (useAuthStore.getState().userId === owner) router.replace(`/analyzing?localId=${localId}`);
     } catch {
       setFailed(true);
     } finally {
       setBusy(false);
       enqueueInFlight.current = false;
-      if (prepared)
-        await prepared.cleanup().catch(() => {
-          // Only a temporary derivative remains. Never retry an accepted upload for this.
-          console.warn("Temporary video cleanup deferred to iOS");
-        });
+      if (prepared) await prepared.cleanup().catch(() => {
+        // Only a temporary derivative remains. Never retry an accepted upload for this.
+        console.warn("Temporary video cleanup deferred to iOS");
+      });
     }
   }
 
   function requestLeave() {
-    const decision = leaveDecision({ screen: "review", busy, mediaKind: take.mediaKind });
+    const decision = leaveDecision({ screen: "review", busy, mediaKind: imported ? "imported" : "recorded" });
     if (decision === "block") return;
     if (decision === "confirm") {
       setConfirmDiscard(true);
       return;
     }
-    releaseReview(takeId, owner);
+    void discardDraft(take);
     router.replace("/flow");
   }
 
   return (
     <ScreenSafeArea>
-      <View style={{ flex: 1, justifyContent: "center" }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
         <MediaStage
-          uri={clip.uri}
+          uri={clip.localUri}
           fileExists={fileExists}
           playbackKey={playbackKey}
           accessibilityLabel={`Attempt footage, ${formatClipLength(clip.durationSeconds)}`}
@@ -176,11 +161,11 @@ export default function ReviewScreen() {
               formatFileSize(clip.sizeBytes),
               imported ? "Imported" : "Filmed",
             ]}
-            font="monoLg"
-            tone="alum"
+            font="mono"
+            tone="tertiary"
           />
         </View>
-      </View>
+      </ScrollView>
 
       <ConfirmDialog
         visible={offerOriginal}
@@ -191,21 +176,14 @@ export default function ReviewScreen() {
         onPrimary={() => void accept(true)}
         onSecondary={() => setOfferOriginal(false)}
       />
-      {busy && (
-        <Text
-          accessibilityLiveRegion="polite"
-          style={{ ...textStyle.body, color: color.textPrimary, padding: space.md }}
-        >
-          Preparing your clip…
-        </Text>
-      )}
-      {failed ? (
-        <ErrorPanel
-          kind={take.sizeBytes > compressionContract.maxBytes ? "clip_too_large" : "clip_unreadable"}
-          onPrimary={() => setFailed(false)}
-        />
-      ) : null}
+      {busy && <Text accessibilityLiveRegion="polite" style={{ ...textStyle.body, color: color.textPrimary, padding: space.md }}>
+        Preparing your clip…
+      </Text>}
+      {failed ? <ErrorPanel kind={take.sizeBytes > compressionContract.maxBytes ? "clip_too_large" : "clip_unreadable"} onPrimary={() => setFailed(false)} /> : null}
 
+      <Text style={{ ...textStyle.bodySm, color: color.textSecondary, paddingHorizontal: space.lg, paddingBottom: space.sm }}>
+        Send this clip to OnFlow and Google Gemini for coaching. Training retention is a separate account setting.
+      </Text>
       <OnFlowDivider />
       <View
         style={{
@@ -216,7 +194,7 @@ export default function ReviewScreen() {
         }}
       >
         <OnFlowButton
-          label="Use clip"
+          label="Send for review"
           size="hero"
           haptic
           loading={busy}

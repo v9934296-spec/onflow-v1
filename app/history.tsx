@@ -11,8 +11,7 @@ import { Button } from "@/ui/components/Button";
 import { SegmentedSelector } from "@/ui/components/SegmentedSelector";
 import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useAuthStore } from "@/store/authStore";
-import { drainRecoverable } from "@/store/upload";
-import { listOutboxForUser } from "@/store/outbox";
+import { useOwnedRows } from "@/store/useOwnedRows";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
 import { useSessionStore } from "@/store/sessionStore";
 import { reconcileOwnedWork } from "@/store/reconcile";
@@ -56,7 +55,7 @@ function ClipRow({ item }: { item: HistoryEntry }) {
       <View style={{ flex: 1, gap: space.xs }}>
         <Text style={{ ...textStyle.mono, color: item.unread ? color.neon : color.alum }}>
           {item.unread ? "NEW · " : ""}
-          {item.state.toUpperCase().replace(/_/g, " ")}
+          {item.state === "review" ? "Draft · On this phone" : item.state.toUpperCase().replace(/_/g, " ")}
         </Text>
         <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap", alignItems: "center" }}>
           <Text style={{ ...textStyle.instruction, color: color.textPrimary }}>{item.name}</Text>
@@ -125,21 +124,7 @@ function OwnedHistory({ owner }: { owner: string }) {
       return () => setFocused(false);
     }, [owner]),
   );
-  const local = useQuery({
-    queryKey: ["localHistory", owner],
-    queryFn: async () => {
-      const rows = await listOutboxForUser(owner);
-      if (focused && !offline && rows.some((row) => !isTerminal(row))) {
-        void drainRecoverable(owner).catch(() => {});
-      }
-      return rows;
-    },
-    networkMode: "always",
-    enabled: focused,
-    staleTime: 0,
-    refetchInterval: (query) =>
-      focused && !offline && query.state.data?.some((row) => !isTerminal(row)) ? 5000 : false,
-  });
+  const local = useOwnedRows();
   const clips = useInfiniteQuery({
     queryKey: ["clips", owner],
     initialPageParam: null as string | null,
@@ -157,8 +142,8 @@ function OwnedHistory({ owner }: { owner: string }) {
     staleTime: 0,
   });
   const entries = useMemo(
-    () => historyEntries(local.data ?? [], clips.data?.pages.flatMap((p) => p.items) ?? [], queue, viewed),
-    [local.data, clips.data, queue, viewed],
+    () => historyEntries(local, clips.data?.pages.flatMap((p) => p.items) ?? [], queue, viewed),
+    [local, clips.data, queue, viewed],
   );
   const list = mode === "Sessions" ? sessions : clips;
   const filters = useMemo(() => groupByTrick(entries).filter((group) => group.id), [entries]);
@@ -185,7 +170,6 @@ function OwnedHistory({ owner }: { owner: string }) {
         keyExtractor={(row) => row.kind + row.item.id}
         refreshing={list.isRefetching}
         onRefresh={() => {
-          void local.refetch();
           if (!offline) void list.refetch();
         }}
         ListHeaderComponent={
@@ -223,22 +207,14 @@ function OwnedHistory({ owner }: { owner: string }) {
                 })}
               </ScrollView>
             )}
-            {local.isError && (
-              <Button label="Retry loading saved clips" onPress={() => void local.refetch()} />
-            )}
             <SyncStatus
               queue={queue}
-              clipsQueued={local.data?.filter((row) => !isTerminal(row)).length ?? 0}
+              clipsQueued={local.filter((row) => row.state !== "review" && !isTerminal(row)).length}
               sessionEndPending={ends}
               offline={offline}
-              onRetry={() =>
-                void retryDead(owner)
-                  .then(() => reconcileOwnedWork(owner))
-                  .then(() => local.refetch())
-              }
+              onRetry={() => void retryDead(owner).then(() => reconcileOwnedWork(owner))}
               onDismissDead={(key) => {
                 dismissDead(owner, key);
-                void local.refetch();
               }}
             />
             <SegmentedSelector
@@ -262,7 +238,7 @@ function OwnedHistory({ owner }: { owner: string }) {
           </View>
         }
         ListEmptyComponent={
-          local.isSuccess && (offline || list.isSuccess) ? (
+          offline || list.isSuccess ? (
             <EmptyState
               title={mode === "Sessions" ? "No sessions yet" : "No clips yet"}
               body={

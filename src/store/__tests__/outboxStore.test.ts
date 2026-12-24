@@ -158,7 +158,9 @@ it("updates only owned evidence, drops withdrawn claims and preserves the confir
   await upsertOutbox(saved);
   refreshCoaching("different",saved.localId,read);
   expect((await getOutbox(saved.localId))?.coaching).toBeUndefined();
-  refreshCoaching(saved.ownerUserId,saved.localId,read);
+  refreshCoaching(saved.ownerUserId,saved.localId,{ ...read, videoPlaybackUrl: "https://example.com/signed", thumbnailUrl: "https://example.com/still" });
+  resetOutboxStoreForTests();
+  expect((await getOutbox(saved.localId))?.analysis).toMatchObject({clipId: read.clipId, videoPlaybackUrl: null, thumbnailUrl: null});
   expect((await getOutbox(saved.localId))?.coaching).toHaveLength(1);
   refreshCoaching(saved.ownerUserId,saved.localId,{...read,readiness:"insufficient"});
   expect(await getOutbox(saved.localId)).toMatchObject({outcome:"landed",coaching:[]});

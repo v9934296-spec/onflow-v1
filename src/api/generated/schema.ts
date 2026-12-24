@@ -1208,6 +1208,8 @@ export interface components {
         };
         /** ClipInitiateUploadRequest */
         ClipInitiateUploadRequest: {
+            /** Attempt Key */
+            attempt_key?: string | null;
             /** Direction */
             direction?: ("frontside" | "backside") | null;
             /** Session Id */
@@ -1257,6 +1259,7 @@ export interface components {
         };
         /** ClipResultPayload */
         ClipResultPayload: {
+            frame_observation?: components["schemas"]["FrameObservation"] | null;
             /**
              * Schema Version
              * @default 1
@@ -1453,6 +1456,27 @@ export interface components {
              * @default flow
              */
             tier: string;
+        };
+        /** FrameObservation */
+        FrameObservation: {
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "catch_air" | "catch_ground" | "feet_bolts" | "feet_center" | "shoulders_parallel" | "shoulders_open" | "both_on" | "front_off" | "back_off";
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "side_left" | "side_right" | "front" | "rear";
+            /** At Ms */
+            at_ms: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Source */
+            source: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {

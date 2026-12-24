@@ -3,7 +3,7 @@ import { BreakthroughCard } from "@/ui/components/BreakthroughCard";
 import { sameTrick } from "@/domain/battle";
 import { useOwnedRows } from "@/store/useOwnedRows";
 import { eligibility, resolveStage } from "@/domain/experience";
-import { observations } from "@/domain/coaching";
+import { Progression } from "@/ui/components/Progression";
 import { selectBaseline } from "@/domain/delta";
 import { DeltaSync } from "@/ui/components/DeltaSync";
 import { useEffect, useRef, useState } from "react";
@@ -29,7 +29,6 @@ import { recordOutcome } from "@/store/attempts";
 import { closeSession } from "@/store/sessionActions";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
 import { useSessionStore } from "@/store/sessionStore";
-import { CoachingCanvas } from "@/ui/components/CoachingCanvas";
 import { ConfirmDialog } from "@/ui/components/Form";
 import { MediaStage } from "@/ui/components/MediaStage";
 import { OnFlowButton } from "@/ui/components/OnFlowButton";
@@ -61,6 +60,7 @@ function OwnedScreen() {
   const insets = useSafeAreaInsets();
   const currentUserId = useAuthStore((s) => s.userId);
   const rows = useOwnedRows();
+  const row = rows.find((r) => r.localId === localId && r.clipId === clipId && r.state === "ready");
   const [measure, setMeasure] = useState(false);
   const scroll = useRef<ScrollView>(null);
   const activeTrick = useSessionStore((s) => s.trick);
@@ -69,7 +69,10 @@ function OwnedScreen() {
   const [saveError, setSaveError] = useState(false);
   const session = useSessionStore((s) => s.session);
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(() =>
-    completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]), clipId),
+    completedResult(
+      row?.analysis ?? queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]),
+      clipId,
+    ),
   );
   const [phase, setPhase] = useState<ResultLoadPhase>(analysis ? "ready" : "loading");
   const [errorKind, setErrorKind] = useState<CatalogErrorKind | null>(null);
@@ -80,7 +83,6 @@ function OwnedScreen() {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [saving, setSaving] = useState(false);
   /** The outbox row this clip came from: its own trick, local file and recorded call. */
-  const row = rows.find((r) => r.localId === localId && r.clipId === clipId && r.state === "ready");
   const [localFileExists, setLocalFileExists] = useState<boolean | null>(null);
   const [recorded, setRecorded] = useState(false);
   const delivery = useSessionAttemptsStore((s) =>
@@ -133,7 +135,7 @@ function OwnedScreen() {
 
   useEffect(() => {
     const hit = completedResult(
-      queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]),
+      row?.analysis ?? queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]),
       clipId,
     );
     if (hit) {
@@ -181,7 +183,7 @@ function OwnedScreen() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [clipId, retryNonce, currentUserId]);
+  }, [clipId, retryNonce, currentUserId, row?.analysis]);
 
   useEffect(() => {
     if (wasOffline.current && !offline && phase === "failed" && errorKind === "offline") {
@@ -256,8 +258,8 @@ function OwnedScreen() {
   }
 
   const current = row;
-  const pair = selectBaseline(rows, current ? { ...current, coaching: observations(analysis) } : null);
-  const stages = eligibility(analysis, recorded ? outcome : null, !!pair);
+  const pair = selectBaseline(rows, current);
+  const stages = eligibility(analysis, recorded ? outcome : null, !!pair && localFileExists === true);
   const comparing = measure && resolveStage("measure", stages) === "measure";
   const landed = stages.land && delivery?.state !== "dead";
   const highlight = milestone(current, rows, recorded ? outcome : null, !!delivery);
@@ -309,64 +311,43 @@ function OwnedScreen() {
           />
         ) : (
           <>
-            <View
-              style={{
-                marginHorizontal: space.lg,
-                borderRadius: 12,
-                overflow: "hidden",
-                borderWidth: 1,
-                borderColor: color.hairlineHi,
-              }}
+            <Progression
+              key={JSON.stringify([clipId, playbackKey, analysis.frame])}
+              result={analysis}
+              row={row}
+              exists={localFileExists}
+              onRetry={() => setPlaybackKey((n) => n + 1)}
+              onMeasure={
+                stages.measure
+                  ? () => {
+                      setMeasure(true);
+                      scroll.current?.scrollTo({ y: 0, animated: false });
+                    }
+                  : undefined
+              }
             >
-              <MediaStage
-                uri={
-                  localFileExists === true && row
-                    ? row.localUri
-                    : (analysis.videoPlaybackUrl ?? row?.localUri ?? null)
-                }
-                fileExists={localFileExists}
-                playbackKey={playbackKey}
-                accessibilityLabel={`${trick?.canonicalName ?? "Attempt"} footage`}
-                onRetry={() => setPlaybackKey((n) => n + 1)}
-              />
-            </View>
-            <Text
-              style={{
-                ...textStyle.evidence,
-                color: color.alum,
-                marginHorizontal: space.lg,
-                paddingVertical: space.sm,
-              }}
-            >
-              {[trick?.canonicalName ?? analysis.calledTrick, trick?.stance, trick?.direction]
-                .filter(Boolean)
-                .join(" · ")}
-            </Text>
-
-            {landed && <BreakthroughCard pending={!!delivery} milestone={highlight} />}
-            {analysis.readiness && analysis.readiness !== "usable" ? (
-              <View style={{ paddingHorizontal: space.lg, paddingBottom: space.md }}>
-                <ReadinessBanner readiness={analysis.readiness} />
-              </View>
-            ) : null}
-
-            <OnFlowDivider weight="rule" />
-
-            <CoachingCanvas result={analysis} onFilm={() => void go("/capture")} />
-            {stages.measure ? (
-              <OnFlowButton
-                label="Measure the shift →"
-                style={{ marginHorizontal: space.lg, marginVertical: space.sm }}
-                onPress={() => {
-                  setMeasure(true);
-                  scroll.current?.scrollTo({ y: 0, animated: false });
+              <Text
+                style={{
+                  ...textStyle.evidence,
+                  color: color.alum,
+                  marginHorizontal: space.lg,
+                  paddingVertical: space.sm,
                 }}
-              />
-            ) : stages.understand ? (
-              <Text style={{ ...textStyle.body, color: color.alum, padding: space.lg }}>
-                To compare, film two clear landings with the same trick, stance and direction selected.
+              >
+                {[trick?.canonicalName ?? analysis.calledTrick, trick?.stance, trick?.direction]
+                  .filter(Boolean)
+                  .join(" · ")}
               </Text>
-            ) : null}
+
+              {landed && <BreakthroughCard pending={!!delivery} milestone={highlight} />}
+              {analysis.readiness && analysis.readiness !== "usable" ? (
+                <View style={{ paddingHorizontal: space.lg, paddingBottom: space.md }}>
+                  <ReadinessBanner readiness={analysis.readiness} />
+                </View>
+              ) : null}
+
+              <OnFlowDivider weight="rule" />
+            </Progression>
           </>
         )}
 
@@ -551,7 +532,7 @@ function OwnedScreen() {
 
   async function go(to: "/capture" | "/trick" | "/history"): Promise<void> {
     if (!(await save()) || useAuthStore.getState().userId !== currentUserId) return;
-    if (to === "/capture") router.dismissTo("/");
+    if (to === "/capture") router.dismissTo("/capture");
     else router.replace(to);
   }
 }

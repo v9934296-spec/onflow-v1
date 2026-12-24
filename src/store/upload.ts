@@ -1,4 +1,5 @@
 import { observations } from "../domain/coaching";
+import { trackUpload } from "./nativeTransfers";
 import { create } from "zustand";
 import * as FileSystem from "expo-file-system";
 import { completeUpload, fetchClipJob, initiateUpload, refreshUpload } from "../api/endpoints";
@@ -123,7 +124,7 @@ export async function runOutboxRow(localId: string): Promise<OutboxRow | null> {
 async function runUnlocked(localId: string): Promise<OutboxRow | null> {
   const existing = await getOwnedRow(localId);
   if (!existing) return null;
-  if (existing.state === "ready" || existing.state === "cancelled" || existing.state === "failed_permanent") {
+  if (existing.state === "review" || existing.state === "ready" || existing.state === "cancelled" || existing.state === "failed_permanent") {
     return existing;
   }
   const ceiling = rejectIfOverCeiling(existing);
@@ -131,6 +132,8 @@ async function runUnlocked(localId: string): Promise<OutboxRow | null> {
     await persistActive(ceiling);
     return ceiling;
   }
+  if ((existing.state === "analyzing" || existing.state === "failed_retryable") &&
+      !backoffDue(existing.nextRetryAt)) return existing;
   if (existing.state === "analyzing" && existing.clipId) {
     return settleJob(existing);
   }
@@ -168,6 +171,7 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
   row = { ...row, durationSeconds: video.duration };
   await assertActive(row);
   const initiated = await initiateUpload({
+    attemptKey: row.localId,
     sessionId: row.sessionId ?? undefined,
     durationSeconds: row.durationSeconds,
     widthPx: video.width,
@@ -297,13 +301,20 @@ export async function applyJobPoll(
   if (current !== row || current.state !== "analyzing") return current;
   if (polled.ok && polled.data.clipId && polled.data.clipId !== row.clipId) return null;
   if (!polled.ok) {
-    if (isTransientTransportKind(polled.error.kind)) return row;
+    if (isTransientTransportKind(polled.error.kind)) {
+      // GET retries must never repeat complete-upload or re-send the video.
+      const retry = applyHttpFailure(row, polled.error, "analysis_failed");
+      const next = { ...retry, state: "analyzing" as const };
+      await upsertOutbox(next);
+      return next;
+    }
     const next = withPermanent(row, fromApiError(polled.error, "analysis_failed"));
     await upsertOutbox(next);
     return next;
   }
   if (polled.data.status === "completed") {
-    const next: OutboxRow = { ...row, state: "ready", errorKind: null, coaching: observations(polled.data) };
+    const analysis = { ...polled.data, videoPlaybackUrl: null, thumbnailUrl: null };
+    const next: OutboxRow = { ...row, analysis, coaching: observations(analysis), state: "ready", errorKind: null, nextRetryAt: null };
     await upsertOutbox(next);
     return next;
   }
@@ -312,7 +323,10 @@ export async function applyJobPoll(
     await upsertOutbox(next);
     return next;
   }
-  return row;
+  const next: OutboxRow = { ...row, jobPhase: polled.data.status, errorKind: null,
+    attemptCount: 0, nextRetryAt: null };
+  if (row.jobPhase !== next.jobPhase || row.nextRetryAt) await upsertOutbox(next);
+  return next;
 }
 
 /** Skater-initiated retry from Analyzing. No-op when retrying cannot help. */
@@ -372,7 +386,7 @@ async function putFile(url: string, row: OutboxRow): Promise<{ ok: boolean }> {
   try {
     const task = FileSystem.createUploadTask(url, row.localUri, {
       httpMethod: "PUT",
-      sessionType: FileSystem.FileSystemSessionType.FOREGROUND,
+      sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
       headers: { "Content-Type": row.mimeType },
       uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
     }, ({ totalBytesSent }) => {
@@ -380,8 +394,13 @@ async function putFile(url: string, row: OutboxRow): Promise<{ ok: boolean }> {
           !Number.isSafeInteger(totalBytesSent) || totalBytesSent <= 0 || totalBytesSent > row.sizeBytes) return;
       useTransfers.setState({ [row.localId]: { owner: row.ownerUserId, sent: totalBytesSent } });
     });
-    const result = await task.uploadAsync();
-    return { ok: !!result && result.status >= 200 && result.status < 300 };
+    const release = trackUpload(row.localId, row.ownerUserId, task);
+    try {
+      const result = await task.uploadAsync();
+      return { ok: !!result && result.status >= 200 && result.status < 300 };
+    } finally {
+      release();
+    }
   } catch {
     return { ok: false };
   } finally {

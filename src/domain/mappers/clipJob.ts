@@ -1,3 +1,4 @@
+import { frameSchema } from "../canvas";
 import { mintClipId, mintJobId } from "./ids";
 import type { AnalysisResult, JobStatus, MechanicsRow, Readiness } from "../models";
 import { mapScore, scoreForDisplay } from "./score";
@@ -8,6 +9,8 @@ export interface ClipJobInput {
   status: JobStatus;
   failure_reason?: string | null;
   result?: {
+    frame_observation?: unknown;
+    review_method?: string | null;
     review_readiness?: string | null;
     landed?: "yes" | "no" | "unclear" | null;
     land_score?: number | null;
@@ -65,17 +68,21 @@ export function mapClipJob(job: ClipJobInput): AnalysisResult {
 
   const videoReadable = quality?.video_readable ?? null;
   const motionDetected = quality?.motion_detected ?? null;
-  const canAssess = job.status === "completed" &&
+  const reviewUnavailable = result?.review_method === "provider_disabled" || result?.review_method === "provider_unavailable";
+  const canAssess = !reviewUnavailable && job.status === "completed" &&
     (readiness === "usable" || readiness === "limited") &&
-    videoReadable !== false && motionDetected !== false;
+    videoReadable === true && motionDetected === true;
+  const frame = frameSchema.safeParse(result?.frame_observation);
 
   return {
+    reviewUnavailable,
+    frame: canAssess && readiness === "usable" && frame.success ? frame.data : null,
     clipId: mintClipId(job.job_id),
     jobId: mintJobId(job.job_id),
     status: job.status,
     readiness,
     score: canAssess ? score : null,
-    engineLanded: canAssess ? result?.landed ?? null : null,
+    engineLanded: canAssess || (job.status === "completed" && result?.landed === "unclear") ? result?.landed ?? null : null,
     calledTrick: result?.clip_label ?? null,
     // Preserve the server's explanation when it explicitly abstains.
     reviewSummary: canAssess || readiness === "insufficient" ? result?.review_summary ?? null : null,

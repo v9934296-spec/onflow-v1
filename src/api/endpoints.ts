@@ -123,6 +123,7 @@ export async function fetchTricks(): Promise<ApiResult<CatalogTrick[]>> {
 }
 
 export async function initiateUpload(input: {
+  attemptKey: string;
   sessionId?: string;
   durationSeconds: number;
   widthPx: number;
@@ -137,6 +138,7 @@ export async function initiateUpload(input: {
   const res = await apiRequest<unknown>("/api/v1/clips/initiate-upload", {
     method: "POST",
     json: {
+      attempt_key: input.attemptKey,
       session_id: input.sessionId,
       duration_seconds: input.durationSeconds,
       width_px: input.widthPx,

@@ -37,6 +37,7 @@ it("revokes measurement independently from qualitative coaching", () => {
   expect(resolveStage("measure", eligibility(read, null, true))).toBe("understand");
   const landing = {
     ...read,
+    frame: { event: "both_on" as const, at_ms: 100, width: 720, height: 1280, source: "b".repeat(64), view: "side_left" as const },
     mechanics: [
       { ...read.mechanics[0]!, name: "landing_control", evidence: "Feet remain over the bolts on landing" },
     ],

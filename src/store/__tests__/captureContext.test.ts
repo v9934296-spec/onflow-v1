@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { mintSessionId, mintTrickId } from "../../domain/mappers/ids";
 import { enqueueClip } from "../enqueueClip";
-import { getOutbox, resetOutboxStoreForTests } from "../outbox";
+import { stageReview } from "../reviewDraft";
+import { getDraft, getOutbox, resetOutboxStoreForTests } from "../outbox";
 
 vi.mock("../authStore", () => ({ useAuthStore: { getState: () => ({ userId: "owner" }) } }));
 vi.mock("../upload", () => ({ runOutboxRow: async () => null }));
@@ -16,16 +17,17 @@ it("restores the filmed context without consulting the active trick on enqueue",
     focusTrick: null,
   };
   const trick = { trickId: mintTrickId("flip"), canonicalName: "Flip", stance: "Switch", direction: null };
-  const id = await enqueueClip({
-    trick,
-    session,
+  const draftId = await stageReview("owner", {
     mediaKind: "recorded",
     uri: "file:///cache/take.mov",
-    mimeType: "video/quicktime",
     sizeBytes: 5000,
     capturedAt: session.startedAt,
     durationSeconds: 3,
-  });
+  }, session, trick);
+  resetOutboxStoreForTests();
+  const draft = getDraft(draftId!, "owner")!;
+  expect(draft).toMatchObject({ state: "review", trick, originalSession: session });
+  const id = await enqueueClip(draft, { kind: "original", takeId: draftId! });
   expect(id).toBeTruthy();
   resetOutboxStoreForTests();
   expect(await getOutbox(id!)).toMatchObject({

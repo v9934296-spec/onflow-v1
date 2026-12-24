@@ -80,7 +80,8 @@ export function observations(result: AnalysisResult): Observation[] {
       evidence: evidence.data,
       limited,
       rating: limited ? null : row.score,
-      model: result.providerModel?.trim() || null,
+      // The wire field is a provider label. Legacy model tags are read only.
+      model: null,
       cue: supported ? action.cue : null,
       drill,
     });

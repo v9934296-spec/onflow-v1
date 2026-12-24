@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { CatalogTrick } from "@/domain/models";
 import { rankTricksForProfile } from "@/domain/skaterProfile";
@@ -46,6 +46,7 @@ import { color, space, textStyle } from "@/ui/tokens";
  */
 export default function TrickScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ import?: string }>();
   const insets = useSafeAreaInsets();
   const existing = useSessionStore((s) => s.trick);
   const profile = useSkaterProfileStore((s) => s.profile);
@@ -277,7 +278,8 @@ export default function TrickScreen() {
                 onPress={() => {
                   useSessionStore.getState().setTrick(selectCatalogTrick(picked, { stance, direction }));
                   rememberConfirmedTrick(picked.trickId);
-                  router.replace("/capture");
+                  if (params.import === "1") router.replace("/capture?import=1");
+                  else router.dismissTo("/capture");
                 }}
               />
             </View>

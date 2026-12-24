@@ -66,7 +66,7 @@ export default function SessionScreen() {
   const offline = useOffline();
 
   const sessionId = session?.id ?? null;
-  const processing = clips.filter((row) => row.sessionId === sessionId && !isTerminal(row)).length;
+  const processing = clips.filter((row) => row.sessionId === sessionId && row.state !== "review" && !isTerminal(row)).length;
 
   useFocusEffect(
     useCallback(() => {

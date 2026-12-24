@@ -1,7 +1,7 @@
 import { CameraAction } from "@/ui/components/CameraAction";
 import { useSkaterProfileStore } from "@/store/skaterProfileStore";
 import { Pressable } from "react-native";
-import { BattleCue } from "@/ui/components/BattleCue";
+import { CameraTape } from "@/ui/components/CameraTape";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View, AppState } from "react-native";
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera";
@@ -66,7 +66,7 @@ function Film() {
       active.current = false;
     };
   }, []);
-  async function chooseTrick() {
+  async function chooseTrick(fromLibrary = false) {
     if (choosing.current || recordingInFlight.current || picking.current) return;
     choosing.current = true;
     setStarting(true);
@@ -75,7 +75,8 @@ function Film() {
         setError("unknown");
         return;
       }
-      if (active.current && owner === useAuthStore.getState().userId) router.push("/trick");
+      if (active.current && owner === useAuthStore.getState().userId)
+        router.push(fromLibrary ? "/trick?import=1" : "/trick");
     } catch {
       setError("unknown");
     } finally {
@@ -96,6 +97,7 @@ function Film() {
   const picking = useRef(false);
   async function openLibrary() {
     if (picking.current || recordingInFlight.current || choosing.current) return;
+    if (!session || !trick) return chooseTrick(true);
     picking.current = true;
     try {
       await pickLibrary(finish, setError);
@@ -150,7 +152,7 @@ function Film() {
    * clip the server would reject. A clip that passes goes to review, where
    * the skater decides whether to keep it. Nothing uploads from this screen.
    */
-  async function finish(uri: string, durationSeconds: number, mediaKind: MediaKind) {
+  async function finish(uri: string, mediaKind: MediaKind) {
     setChecking(true);
     const capturedAt = new Date(
       mediaKind === "recorded" ? (startedAt.current ?? Date.now()) : Date.now(),
@@ -164,14 +166,6 @@ function Film() {
 
     if (mediaKind !== "imported" && sizeBytes > compressionContract.maxBytes) {
       setError("clip_too_large");
-      return;
-    }
-    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
-      setError("clip_unreadable");
-      return;
-    }
-    if (durationSeconds > compressionContract.maxDurationSeconds) {
-      setError("clip_too_long");
       return;
     }
     if (!active.current || !owner || useAuthStore.getState().userId !== owner) return;
@@ -193,10 +187,11 @@ function Film() {
       sizeBytes,
       mediaKind,
       capturedAt,
-      trick,
-      session,
     };
-    const takeId = stageReview(owner, take);
+    if (!session || !trick) return setError("session_missing");
+    const takeId = await stageReview(owner, take, session, trick);
+    if (!active.current || useAuthStore.getState().userId !== owner) return;
+    if (!takeId) return setError("low_storage");
     router.replace(`/review?take=${takeId}`);
   }
 
@@ -412,8 +407,8 @@ function Film() {
           }}
         >
           {!recording && !setup && (
-            <ScrollView style={{ flexShrink: 1, maxHeight: 94 }}>
-              <BattleCue compact />
+            <ScrollView style={{ flexShrink: 1, maxHeight: 152 }}>
+              {owner && session && trick && <CameraTape owner={owner} session={session} trick={trick} />}
             </ScrollView>
           )}
           {setup ?? (
@@ -483,18 +478,12 @@ function Film() {
                             maxFileSize: compressionContract.maxBytes,
                             codec: "avc1",
                           });
-                          const seconds = startedAt.current
-                            ? Math.min(
-                                compressionContract.maxDurationSeconds,
-                                Math.max(1, (Date.now() - startedAt.current) / 1000),
-                              )
-                            : compressionContract.maxDurationSeconds;
                           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
                           if (discardRecording.current) {
                             if (clip?.uri) await FileSystem.deleteAsync(clip.uri, { idempotent: true });
                             return;
                           }
-                          if (clip?.uri) await finish(clip.uri, seconds, "recorded");
+                          if (clip?.uri) await finish(clip.uri, "recorded");
                           else setError("clip_unreadable");
                         } catch {
                           if (!discardRecording.current) setError("clip_unreadable");
@@ -550,7 +539,7 @@ function formatElapsed(seconds: number): string {
 }
 
 async function pickLibrary(
-  finish: (uri: string, durationSeconds: number, kind: MediaKind) => Promise<void>,
+  finish: (uri: string, kind: MediaKind) => Promise<void>,
   setError: (kind: ErrorKind) => void,
 ) {
   const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["videos"] });
@@ -560,14 +549,5 @@ async function pickLibrary(
     setError("clip_unsupported_type");
     return;
   }
-  if (asset.duration == null || !Number.isFinite(asset.duration) || asset.duration <= 0) {
-    setError("clip_unreadable");
-    return;
-  }
-  const duration = asset.duration / 1000;
-  if (duration > compressionContract.maxDurationSeconds) {
-    setError("clip_too_long");
-    return;
-  }
-  await finish(asset.uri, duration, "imported");
+  await finish(asset.uri, "imported");
 }

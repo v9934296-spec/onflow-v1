@@ -10,7 +10,7 @@ from datetime import timezone
 
 from sqlmodel import Session, select
 
-from app.models import ClipModel, TrickStatModel
+from app.models import ClipModel
 from app.schemas.trick_compare import TrickClipCompareResponse, TrickCompareClip
 from app.services.clip_upload import iso_z
 from app.services.trick_registry import normalize_trick_name, resolve_trick
@@ -38,64 +38,6 @@ def _clip_to_compare_item(clip: ClipModel) -> TrickCompareClip:
         landed=clip.landed,
         created_at=iso_z(clip.created_at),
     )
-
-
-def _stat_for_job(db: Session, job_id: str, user_id: str) -> TrickStatModel | None:
-    return db.exec(
-        select(TrickStatModel).where(
-            TrickStatModel.job_id == job_id,
-            TrickStatModel.user_id == user_id,
-        )
-    ).first()
-
-
-def _build_progress_notes(
-    oldest: ClipModel,
-    newest: ClipModel,
-    *,
-    oldest_stat: TrickStatModel | None,
-    newest_stat: TrickStatModel | None,
-    pte_delta: int | None,
-) -> list[str]:
-    notes: list[str] = []
-
-    if pte_delta is not None and pte_delta > 0:
-        notes.append(
-            f"PTE improved from {oldest.pte_rating} to {newest.pte_rating}."
-        )
-    elif pte_delta is not None and pte_delta < 0:
-        notes.append(
-            f"PTE changed from {oldest.pte_rating} to {newest.pte_rating}."
-        )
-
-    if oldest.landed is False and newest.landed is True:
-        notes.append("Latest clip is marked landed; the earlier clip was not.")
-    elif oldest.landed is not True and newest.landed is True:
-        notes.append("You landed it on the latest attempt.")
-
-    if newest_stat and newest_stat.best_cue and newest_stat.best_cue.strip():
-        cue = newest_stat.best_cue.strip()
-        old_cue = (oldest_stat.best_cue or "").strip() if oldest_stat else ""
-        if cue != old_cue:
-            notes.append(f"Latest coaching cue: {cue}")
-
-    if (
-        newest_stat
-        and newest_stat.primary_issue_label
-        and oldest_stat
-        and oldest_stat.primary_issue_label
-        and newest_stat.primary_issue_key != oldest_stat.primary_issue_key
-    ):
-        notes.append(
-            f"Focus shifted from {oldest_stat.primary_issue_label} "
-            f"to {newest_stat.primary_issue_label}."
-        )
-
-    if newest_stat and newest_stat.review_readiness == "usable":
-        if oldest_stat and oldest_stat.review_readiness in ("limited", "insufficient"):
-            notes.append("Latest clip review readiness is stronger than the earlier one.")
-
-    return notes[:5]
 
 
 def build_trick_clip_compare(
@@ -146,29 +88,16 @@ def build_trick_clip_compare(
         newest_dt = newest_dt.replace(tzinfo=timezone.utc)
     days_between = max(0, (newest_dt - oldest_dt).days)
 
-    pte_delta: int | None = None
-    if oldest.pte_rating is not None and newest.pte_rating is not None:
-        pte_delta = newest.pte_rating - oldest.pte_rating
-
-    oldest_stat = _stat_for_job(db, oldest.id, user_id)
-    newest_stat = _stat_for_job(db, newest.id, user_id)
-
     return TrickClipCompareResponse(
         trick_name=trick_key,
         trick_display=trick_display,
-        compare_available=True,
+        compare_available=False,
         days_between=days_between,
-        pte_delta=pte_delta,
+        pte_delta=None,
         oldest_landed=oldest.landed,
         newest_landed=newest.landed,
         oldest_clip=_clip_to_compare_item(oldest),
         newest_clip=_clip_to_compare_item(newest),
-        progress_notes=_build_progress_notes(
-            oldest,
-            newest,
-            oldest_stat=oldest_stat,
-            newest_stat=newest_stat,
-            pte_delta=pte_delta,
-        ),
+        progress_notes=["These clips lack verified matching mechanics."],
         clips_count=clips_count,
     )
