@@ -61,7 +61,7 @@ export const PRESS_SCALE_HARD = 0.94;
  */
 export const glow = {
   record: {
-    shadowColor: "#FF3B3B",
+    shadowColor: "#FF3B30",
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.35,
     shadowRadius: 12,

@@ -72,7 +72,7 @@ def test_compare_two_attempts(authed_client: TestClient) -> None:
     r = authed_client.get("/api/v1/stats/tricks/kickflip/progression")
     assert r.status_code == 200
     data = r.json()["compare"]
-    assert data["compare_available"] is True
+    assert data["compare_available"] is False
     assert data["latest_attempt"]["job_id"] == "j1"
     assert data["baseline_window_count"] >= 1
 

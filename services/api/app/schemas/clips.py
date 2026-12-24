@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
+from app.schemas.canvas import FrameObservation
 
 
 class NormalizedReviewPayload(BaseModel):
@@ -142,6 +143,7 @@ class CoachingObservations(BaseModel):
 
 
 class ClipResultPayload(BaseModel):
+    frame_observation: FrameObservation | None = None
     schema_version: int = Field(default=1, ge=1)
     analysis_type: Literal["skate_clip_review"] = "skate_clip_review"
     clip_label: str
@@ -230,6 +232,7 @@ class ClipHistoryList(BaseModel):
 
 
 class ClipInitiateUploadRequest(BaseModel):
+    attempt_key: str | None = Field(default=None, min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
     direction: Literal["frontside", "backside"] | None = None
     session_id: str | None = None
     duration_seconds: float = Field(gt=0, le=30)

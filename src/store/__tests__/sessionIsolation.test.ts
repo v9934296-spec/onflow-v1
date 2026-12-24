@@ -135,3 +135,14 @@ it("replays an offline start before its pending end, keeping the original sessio
   expect(useSessionStore.getState().pendingEnds).toEqual([]);
   vi.restoreAllMocks();
 });
+
+it("does not replace an active battle with a delayed creation response", async () => {
+  const api = await import("../../api/endpoints");
+  const { startFreeSkateSession } = await import("../sessionActions");
+  const create = vi.spyOn(api, "createSession").mockImplementationOnce(async (local) => ({ ok: true, data: local! }));
+  const starting = startFreeSkateSession();
+  useSessionStore.getState().setSession(alphaSession);
+  expect((await starting).ok).toBe(false);
+  expect(useSessionStore.getState().session).toEqual(alphaSession);
+  create.mockRestore();
+});

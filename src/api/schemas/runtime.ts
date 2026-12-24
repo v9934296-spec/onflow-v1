@@ -40,6 +40,7 @@ export const normalizedReviewSchema = z
 
 export const clipResultSchema = z
   .object({
+    review_method: nullableString,
     review_readiness: readinessSchema.nullable().optional(),
     landed: engineLandedSchema.nullable().optional(),
     land_score: z.number().min(0).max(10).nullable().optional(),

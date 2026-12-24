@@ -160,6 +160,7 @@ export function progressFraction(row: OutboxRow): number | null {
  */
 export function historyRowHref(row: OutboxRow): string | null {
   if (row.state === "cancelled") return null;
+  if (row.state === "review") return `/review?take=${row.localId}`;
   if (row.state === "ready" && row.clipId) {
     return `/result?clipId=${row.clipId}&localId=${row.localId}`;
   }

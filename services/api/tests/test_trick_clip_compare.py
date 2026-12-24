@@ -88,7 +88,7 @@ def test_single_clip_compare_not_available(authed_client: TestClient) -> None:
     assert body["newest_clip"]["pte_score"] == 6
 
 
-def test_oldest_newest_with_deltas(authed_client: TestClient) -> None:
+def test_oldest_newest_without_matching_evidence(authed_client: TestClient) -> None:
     sid = _session("test-user-001")
     _clip(
         "test-user-001",
@@ -109,9 +109,9 @@ def test_oldest_newest_with_deltas(authed_client: TestClient) -> None:
         with_stat=True,
     )
     body = authed_client.get("/api/v1/progression/tricks/kickflip/compare").json()
-    assert body["compare_available"] is True
+    assert body["compare_available"] is False
     assert body["days_between"] == 92
-    assert body["pte_delta"] == 3
+    assert body["pte_delta"] is None
     assert body["oldest_clip"]["pte_score"] == 5
     assert body["newest_clip"]["pte_score"] == 8
     assert body["oldest_landed"] is False

@@ -1,20 +1,36 @@
+import { mintUserId } from "../domain/mappers/ids";
 import type { ReviewParams } from "../domain/media";
-import { newLocalId } from "./outbox";
+import type { OutboxRow, SelectedTrick, SkateSession } from "../domain/models";
+import { mimeFromUri } from "../domain/tricks";
+import { getDraft, newLocalId, removeOwnedCopy, upsertOutbox } from "./outbox";
+import { persistOwnedClip } from "./ownedMedia";
+import { useAuthStore } from "./authStore";
 
-// Only CameraView and the native picker supply media. A public URL may name
-// the active take, but cannot point the player, uploader or cleanup at a path.
-let draft: { id: string; owner: string; take: ReviewParams } | null = null;
-
-export function stageReview(owner: string, take: ReviewParams): string {
-  const id = newLocalId();
-  draft = { id, owner, take };
-  return id;
+/** Persist unapproved takes separately from submitted work. Only native capture
+ * and the picker provide paths. Route parameters only ever identify a row. */
+export async function stageReview(owner: string, take: ReviewParams, session: SkateSession, trick: SelectedTrick) {
+  const localId = newLocalId();
+  const mimeType = mimeFromUri(take.uri);
+  const localUri = await persistOwnedClip(take.uri, localId, mimeType, take.sizeBytes);
+  if (!localUri) return null;
+  const row: OutboxRow = {
+    localId, schemaVersion: 1, ownerUserId: mintUserId(owner), clipId: null,
+    state: "review", sessionId: session.id, originalSession: session, battleId: session.id, trick,
+    mediaKind: take.mediaKind, localUri, mimeType, sizeBytes: take.sizeBytes,
+    durationSeconds: take.durationSeconds, capturedAt: take.capturedAt,
+    captureTimeKnown: take.mediaKind === "recorded", attemptCount: 0, nextRetryAt: null,
+    bytesUploaded: null, errorKind: null, outcome: null,
+  };
+  if (useAuthStore.getState().userId !== owner) {
+    await removeOwnedCopy(row);
+    return null;
+  }
+  await upsertOutbox(row);
+  return localId;
 }
 
-export function reviewDraft(id: string | undefined, owner: string | null) {
-  return draft && draft.id === id && draft.owner === owner ? draft.take : null;
-}
-
-export function releaseReview(id: string | undefined, owner: string | null) {
-  if (reviewDraft(id, owner)) draft = null;
+export async function discardDraft(row: OutboxRow) {
+  if (row !== getDraft(row.localId, useAuthStore.getState().userId)) return;
+  await upsertOutbox({ ...row, state: "cancelled" });
+  await removeOwnedCopy(row).catch(() => undefined);
 }

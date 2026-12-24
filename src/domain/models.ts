@@ -12,6 +12,7 @@ export type AttemptOutcome = "landed" | "missed";
 export type JobStatus = "pending" | "processing" | "completed" | "failed";
 
 export type OutboxState =
+  | "review"
   | "pending"
   | "presigning"
   | "uploading"
@@ -39,6 +40,8 @@ export interface MechanicsRow {
 }
 
 export interface AnalysisResult {
+  readonly reviewUnavailable?: boolean;
+  readonly frame?: import("./canvas").Frame | null;
   readonly clipId: ClipId;
   readonly jobId: JobId;
   readonly status: JobStatus;
@@ -98,6 +101,13 @@ export interface Account {
 }
 
 export interface OutboxRow {
+  readonly battleId?: SessionId | null;
+  readonly captureTimeKnown?: boolean;
+  readonly outcomeConfirmed?: boolean;
+  readonly analysis?: AnalysisResult;
+  readonly jobPhase?: "pending" | "processing";
+  readonly baselineId?: LocalId | null;
+  readonly preparedCopy?: boolean;
   readonly schemaVersion: 1;
   readonly localId: LocalId;
   readonly ownerUserId: UserId;

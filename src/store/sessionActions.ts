@@ -24,6 +24,8 @@ const starts = new Map<string, ReturnType<typeof createSession>>();
 export async function startFreeSkateSession() {
   const owner = useAuthStore.getState().userId;
   if (!owner) return fail({ kind: "unauthorized" });
+  const active = useSessionStore.getState().session;
+  if (active && !active.endedAt) return ok(active);
   const pending = starts.get(owner);
   if (pending) return pending;
   const local = {
@@ -31,12 +33,14 @@ export async function startFreeSkateSession() {
     startedAt: new Date().toISOString(), endedAt: null, spotLabel: null, focusTrick: null,
   };
   const request = createSession(local).then((created) => {
-    if (useAuthStore.getState().userId !== owner) return fail({ kind: "cancelled" });
+    if (useAuthStore.getState().userId !== owner || useSessionStore.getState().session !== active)
+      return fail({ kind: "cancelled" });
     if (!created.ok && ["offline", "server", "cancelled"].includes(created.error.kind)) {
       queueStart(owner, local);
       useSessionStore.getState().setSession(local);
       return ok(local);
     }
+    if (created.ok && (created.data.id !== local.id || created.data.endedAt)) return fail({ kind: "contract" });
     if (created.ok) useSessionStore.getState().setSession(created.data);
     return created;
   }).finally(() => starts.delete(owner));
@@ -62,6 +66,7 @@ export async function restoreActiveSession() {
   }
   if (isTransient(res.error.kind)) return;
   useSessionStore.getState().setSession(null);
+  useSessionStore.getState().setTrick(null);
 }
 
 function isTransient(kind: ApiErrorKind): boolean {

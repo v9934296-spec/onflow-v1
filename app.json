@@ -1,12 +1,13 @@
 {
   "expo": {
     "name": "OnFlow",
-    "slug": "onflow-lite",
+    "slug": "onflowv1",
+    "owner": "death2alionking",
     "version": "1.0.0",
     "scheme": "onflowlite",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#080808",
+    "backgroundColor": "#0B0C0E",
     "icon": "./assets/icon.png",
     "newArchEnabled": true,
     "ios": {
@@ -41,7 +42,7 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "3c8b5334-82f7-4286-ab87-2eb940a9037b"
+        "projectId": "9c235fcf-129c-4055-9d57-16db181688e2"
       }
     }
   }
