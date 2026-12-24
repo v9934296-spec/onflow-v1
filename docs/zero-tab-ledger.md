@@ -184,7 +184,7 @@ npm run typecheck and npx vitest run on history, coaching, experience passed (12
 
 ## LAND
 
-Commit LAND@pending. Inspected the changed files and docs/of-003-attempt-sync-immutability.md, store/attempts, sessionAttempts, OutcomeSelector.
+Commit `5d95d05`. Inspected the changed files and docs/of-003-attempt-sync-immutability.md, store/attempts, sessionAttempts, OutcomeSelector.
 
 Changed app/result.tsx, src/domain/__tests__/history.test.ts, src/domain/milestone.ts, src/ui/components/BreakthroughCard.tsx.
 
@@ -198,3 +198,22 @@ npm run typecheck and npx vitest run history, experience, sessionAttempts and ou
 | OF-LAND-004 BreakthroughCard | Phase sequence | IMPLEMENTED | Qualify first make within saved clips and display pending state separately. |
 | OF-LAND-005 Land It screen | Phase sequence | IMPLEMENTED | Save in place, return to footage, switch trick, or film again. No comparison required. |
 | OF-LAND-006 Outcome verification | Phase sequence | VERIFIED | Tested first make, pending, different account, prior make, missing call, miss and replay. |
+
+## REL
+
+Commit REL@pending. Inspected the changed files and app/_layout.tsx, profile.tsx, store/{accountActions,authStore,net,sessionAttempts,upload,billingStore} and domain/leaveGuard.
+
+Changed app/result.tsx, app/review.tsx, src/store/__tests__/outboxStore.test.ts, src/store/__tests__/reconcile.test.ts, src/store/outbox.ts, src/store/reconcile.ts, src/ui/hooks/useLeaveGuard.ts.
+
+npm run typecheck, npx vitest run src/store/__tests__ plus connectivity, outbox and leaveGuard (113 passed), separate reconcile.test.ts (1 passed).
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-REL-001 Offline queue integration | Phase sequence | IMPLEMENTED | Restore account outcome queue when camera replaces dashboard. |
+| OF-REL-002 Application lifecycle recovery | Phase sequence | IMPLEMENTED | Preserve foreground and connectivity drain. Native relaunch untested. |
+| OF-REL-003 Cancellation and stale work | Phase sequence | IMPLEMENTED | Focus-scoped guards. Evidence withdrawal updates owned row while preserving calls. |
+| OF-REL-004 Authentication regression | Phase sequence | VERIFIED | Auth and account isolation unit tests passed. Apple device flow outstanding. |
+| OF-REL-005 Monetization regression | Phase sequence | VERIFIED | Billing store, retry and quota tests passed. Live purchase and restore outstanding. |
+| OF-REL-006 Consent and privacy | Phase sequence | VERIFIED | Opt-out receipt and account checks retained. No change to retention consent. Live revocation untested. |
+| OF-REL-007 Error and recovery consistency | Phase sequence | IMPLEMENTED | Offer owned playback on result fetch failure. Omit unsupported historical attempt numbers. |
+| OF-REL-008 Reliability verification | Phase sequence | VERIFIED | 114 automated assertions at test-case level. Native limits above. |

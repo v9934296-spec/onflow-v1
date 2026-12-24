@@ -3,7 +3,6 @@ import { Text, View } from "react-native";
 import * as FileSystem from "expo-file-system";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { attemptsForSession, mergeAttempts, nextAttemptNumber } from "@/domain/attempts";
 import { leaveDecision } from "@/domain/leaveGuard";
 import {
   formatClipLength,
@@ -17,7 +16,6 @@ import { prepareVideo } from "@/store/prepareVideo";
 import { compressionContract } from "@/domain/compression";
 import { enqueueClip } from "@/store/enqueueClip";
 import { mimeFromUri } from "@/domain/tricks";
-import { useSessionAttemptsStore } from "@/store/sessionAttempts";
 import { ConfirmDialog } from "@/ui/components/Form";
 import { MediaStage } from "@/ui/components/MediaStage";
 import { OnFlowButton } from "@/ui/components/OnFlowButton";
@@ -42,8 +40,6 @@ export default function ReviewScreen() {
   const owner = useAuthStore((s) => s.userId);
 
 
-  const confirmed = useSessionAttemptsStore((s) => s.confirmed);
-  const pending = useSessionAttemptsStore((s) => s.pending);
   const [offerOriginal, setOfferOriginal] = useState(false);
   const [busy, setBusy] = useState(false);
   const enqueueInFlight = useRef(false);
@@ -53,13 +49,7 @@ export default function ReviewScreen() {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const clip = reviewDraft(takeId, owner);
-  const session = clip?.session;
   const trick = clip?.trick;
-
-  const attemptNumber =
-    trick && session
-      ? nextAttemptNumber(attemptsForSession(mergeAttempts(confirmed, pending), session.id), trick.trickId)
-      : null;
 
   useEffect(() => {
     if (!clip) return;
@@ -178,7 +168,6 @@ export default function ReviewScreen() {
         <TrickSlate
           name={trick?.canonicalName ?? "Untitled attempt"}
           modifiers={[trick?.stance, trick?.direction]}
-          attempt={attemptNumber}
           muted={!trick}
         />
         <View style={{ paddingHorizontal: space.lg, paddingBottom: space.md }}>

@@ -6,14 +6,13 @@ import { eligibility, resolveStage } from "@/domain/experience";
 import { observations } from "@/domain/coaching";
 import { selectBaseline } from "@/domain/delta";
 import { DeltaSync } from "@/ui/components/DeltaSync";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import * as FileSystem from "expo-file-system";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { attemptsForSession, mergeAttempts, nextAttemptNumber } from "@/domain/attempts";
 import { leaveDecision } from "@/domain/leaveGuard";
-import type { AnalysisResult, AttemptOutcome, OutboxRow } from "@/domain/models";
+import type { AnalysisResult, AttemptOutcome } from "@/domain/models";
 import type { CatalogErrorKind } from "@/domain/outbox";
 import {
   completedResult,
@@ -22,7 +21,7 @@ import {
   type ResultLoadPhase,
 } from "@/domain/resultLoad";
 import { markViewed } from "@/store/history";
-import { getOutbox } from "@/store/outbox";
+import { refreshCoaching } from "@/store/outbox";
 import { useAuthStore } from "@/store/authStore";
 import { pollJob } from "@/store/upload";
 import { queryClient } from "@/store/queryClient";
@@ -66,10 +65,9 @@ function OwnedScreen() {
   const scroll = useRef<ScrollView>(null);
   const activeTrick = useSessionStore(s => s.trick);
   const saveLock = useRef(false);
+  const [cueError, setCueError] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const session = useSessionStore((s) => s.session);
-  const confirmed = useSessionAttemptsStore((s) => s.confirmed);
-  const pending = useSessionAttemptsStore((s) => s.pending);
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(() =>
     completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]), clipId),
   );
@@ -82,7 +80,7 @@ function OwnedScreen() {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [saving, setSaving] = useState(false);
   /** The outbox row this clip came from: its own trick, local file and recorded call. */
-  const [row, setRow] = useState<OutboxRow | null>(null);
+  const row = rows.find(r => r.localId === localId && r.clipId === clipId && r.state === "ready");
   const [localFileExists, setLocalFileExists] = useState<boolean | null>(null);
   const [recorded, setRecorded] = useState(false);
   const delivery = useSessionAttemptsStore((s) => s.userId === currentUserId
@@ -93,24 +91,25 @@ function OwnedScreen() {
   const wasOffline = useRef(offline);
 
   useEffect(() => {
-    if (!localId) return;
-    let cancelled = false;
-    void getOutbox(localId).then((found) => {
-      if (cancelled || !found || found.ownerUserId !== currentUserId || found.sealedUntil || found.clipId !== clipId) return;
-      setRow(found);
-      if (delivery?.state === "dead") {
-        setOutcome(null);
-        setRecorded(false);
-      } else if (delivery || found.outcome) {
-        setOutcome(delivery?.attempt.outcome ?? found.outcome ?? null);
-        setRecorded(true);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [localId, currentUserId, clipId, delivery]);
+    if (!row) return;
+    if (delivery?.state === "dead") {
+      setOutcome(null);
+      setRecorded(false);
+    } else if (delivery || row.outcome) {
+      setOutcome(delivery?.attempt.outcome ?? row.outcome ?? null);
+      setRecorded(true);
+    }
+  }, [row, delivery]);
 
+  useEffect(() => {
+    if (row && analysis && currentUserId && phase === "ready") {
+      try {
+        refreshCoaching(currentUserId, row.localId, analysis);
+      } catch {
+        setCueError(true);
+      }
+    }
+  }, [analysis, row, currentUserId, phase]);
 
   useEffect(() => {
     if (!row?.localUri) {
@@ -195,20 +194,13 @@ function OwnedScreen() {
   });
   useLeaveGuard(phase === "ready" ? resultLeave : "allow", () => setConfirmLeave(true));
 
-  // This clip's attempt number: the one being recorded now.
-  const attemptNumber = useMemo(() => {
-    if (recorded || !trick || !session || session.id !== row?.sessionId) return null;
-    return nextAttemptNumber(
-      attemptsForSession(mergeAttempts(confirmed, pending), session.id),
-      trick.trickId,
-    );
-  }, [recorded, trick, session, confirmed, pending, row]);
-
   if (phase !== "ready" || !analysis) {
     return (
       <ScreenSafeArea>
         {phase === "failed" && errorKind ? (
-          <View style={{ flex: 1, justifyContent: "center" }}>
+          <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
+            {row && <MediaStage uri={row.localUri} fileExists={localFileExists} playbackKey={playbackKey}
+              accessibilityLabel="Saved footage" onRetry={() => setPlaybackKey(n => n + 1)} />}
             <ErrorPanel
               kind={errorKind}
               onPrimary={() => {
@@ -216,7 +208,7 @@ function OwnedScreen() {
                 setRetryNonce((n) => n + 1);
               }}
             />
-          </View>
+          </ScrollView>
         ) : (
           <View style={{ flex: 1, padding: space.lg, gap: space.md, justifyContent: "center" }}>
             <Skeleton height={180} />
@@ -246,7 +238,7 @@ function OwnedScreen() {
     );
   }
 
-  const current = rows.find(r => r.localId === localId && r.clipId === analysis.clipId);
+  const current = row;
   const pair = selectBaseline(rows, current ? { ...current, coaching: observations(analysis) } : null);
   const stages = eligibility(analysis, recorded ? outcome : null, !!pair);
   const comparing = measure && resolveStage("measure", stages) === "measure";
@@ -274,7 +266,6 @@ function OwnedScreen() {
         <TrickSlate
           name={trick?.canonicalName ?? analysis.calledTrick ?? "Attempt"}
           modifiers={[trick?.stance, trick?.direction]}
-          attempt={attemptNumber}
         />
 
         {landed && <BreakthroughCard pending={!!delivery} milestone={highlight} />}
@@ -323,6 +314,9 @@ function OwnedScreen() {
             ) : null}
           </>
         ) : null}
+        {cueError && <Text accessibilityRole="alert" style={{ ...textStyle.body, color: color.amber }}>
+          Couldn’t update the coaching saved on this phone.
+        </Text>}
         {saveError ? <Text accessibilityRole="alert" style={{ ...textStyle.body, color: color.red }}>
           Couldn’t confirm this outcome. Check sync status in History.
         </Text> : null}
@@ -405,7 +399,8 @@ function OwnedScreen() {
         onPrimary={() => {
           setConfirmEnd(false);
           void (async () => {
-            if (!(await save())) return;
+            if (!(await save()) || useAuthStore.getState().userId !== currentUserId ||
+                useSessionStore.getState().session?.id !== row?.sessionId) return;
             await closeSession();
             router.replace("/flow");
           })();

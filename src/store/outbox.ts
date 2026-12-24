@@ -1,3 +1,5 @@
+import { observations } from "../domain/coaching";
+import type { AnalysisResult } from "../domain/models";
 import { isTerminal } from "../domain/outbox";
 import { mintLocalId } from "../domain/mappers/ids";
 import type { LocalId } from "../domain/types/ids";
@@ -207,4 +209,22 @@ export function newLocalId(): LocalId {
 export function resetOutboxStoreForTests(): void {
   rows.clear();
   hydrated = false;
+}
+
+// Reopening an older review can add evidence or withdraw it. Always use the
+// latest owned row so outcome delivery and sealing cannot be rolled back.
+export function refreshCoaching(owner: string, localId: string, result: AnalysisResult) {
+  ensureHydrated();
+  const row = rows.get(localId);
+  if (!row || row.ownerUserId !== owner || row.sealedUntil != null || row.state !== "ready"
+    || row.clipId !== result.clipId || result.status !== "completed") return;
+  const coaching = observations(result);
+  if (JSON.stringify(row.coaching) === JSON.stringify(coaching)) return;
+  rows.set(localId, { ...row, coaching });
+  try {
+    persist();
+  } catch (error) {
+    rows.set(localId, row);
+    throw error;
+  }
 }
