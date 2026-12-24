@@ -247,7 +247,7 @@ Prioritized iOS with the camera menu, red shutter, native trick sheet, tape filt
 
 ## RELSE
 
-Commit RELSE@pending. Inspected the changed files and the task specification, native device protocol, ten-screen image, verification logs, phase ledger and branch diff.
+Commit `224b8a8`. Inspected the changed files and the task specification, native device protocol, ten-screen image, verification logs, phase ledger and branch diff.
 
 Changed docs/README.md, docs/zero-tab-release.md.
 
@@ -259,4 +259,4 @@ Changed docs/README.md, docs/zero-tab-release.md.
 | OF-RELSE-002 Weighted beta readiness assessment | Phase sequence | VERIFIED | Only the 5% automated testing and maintainability category has sufficient evidence. No overall rating. |
 | OF-RELSE-003 Hard release gates | Phase sequence | VERIFIED | NO-GO pending native build, real clip, account, privacy, persistence and store gates. |
 | OF-RELSE-004 Final documentation | Phase sequence | VERIFIED | Recorded actual tests, exports, review, blockers and rollback in zero-tab-release.md. No native timing samples. |
-| OF-RELSE-005 Pull request | Phase sequence | IMPLEMENTED | Prepare draft from feat/zero-tab-genui into main. Link follows in checkpoint. |
+| OF-RELSE-005 Pull request | Phase sequence | VERIFIED | [Draft PR #51](https://github.com/v9934296-spec/onflow-v1/pull/51) opened from feat/zero-tab-genui into main. GitHub confirmed open, draft and unmerged. |
