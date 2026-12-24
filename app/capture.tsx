@@ -21,6 +21,7 @@ import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useSessionStore } from "@/store/sessionStore";
 import { compressionContract } from "@/domain/compression";
 import { leaveDecision } from "@/domain/leaveGuard";
+import { isOffline } from "@/store/net";
 import { stageReview } from "@/store/reviewDraft";
 import { useAuthStore } from "@/store/authStore";
 import type { MediaKind } from "@/domain/media";
@@ -42,13 +43,15 @@ export default function CaptureScreen() {
   const hydrating = useSessionStore((s) => s.hydrating);
   useFocusEffect(useCallback(() => {
     setFocused(true);
+    void FileSystem.getFreeDiskStorageAsync().then((free) => setLowStorage(free < LOW_STORAGE_BYTES))
+      .catch(() => undefined);
     return () => { setFocused(false); setCameraReady(false); };
   }, []));
   async function pickTrick(fromLibrary = false) {
     if (starting || hydrating || picking.current || recordingInFlight.current) return;
     setStarting(true);
     try {
-      if (!session && !(await startFreeSkateSession()).ok) { setError("offline"); return; }
+      if (!session && !(await startFreeSkateSession(isOffline())).ok) { setError("offline"); return; }
       if (owner === useAuthStore.getState().userId) router.push(fromLibrary ? "/trick?import=1" : "/trick");
     } catch { setError("unknown"); }
     finally { setStarting(false); }
@@ -90,12 +93,6 @@ export default function CaptureScreen() {
   const [saving, setSaving] = useState(false);
 
   useLeaveGuard(leaveDecision({ screen: "capture", recording }), () => undefined);
-
-  useEffect(() => {
-    void FileSystem.getFreeDiskStorageAsync()
-      .then((free) => setLowStorage(free < LOW_STORAGE_BYTES))
-      .catch(() => undefined);
-  }, []);
 
   // Opened from IMPORT CLIP: go straight to the library, once.
   useEffect(() => {
@@ -219,6 +216,7 @@ export default function CaptureScreen() {
         <ScreenSafeArea style={{ justifyContent: "center" }}>
           <ErrorPanel kind="low_storage" onPrimary={() => void FileSystem.getFreeDiskStorageAsync()
             .then((bytes) => setLowStorage(bytes < LOW_STORAGE_BYTES)).catch(() => setError("low_storage"))} />
+          <Button label="Manage video storage" onPress={() => router.push("/storage")} />
           {menu}
           <Button
             label="Pick from library"

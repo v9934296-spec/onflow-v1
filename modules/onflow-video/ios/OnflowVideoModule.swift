@@ -8,6 +8,9 @@ private enum PreparationFailure: Error {
 public final class OnflowVideoModule: Module {
   public func definition() -> ModuleDefinition {
     Name("OnflowVideo")
+    AsyncFunction("landmarks") { (uri: String, seconds: Double) async throws -> [String: Double] in
+      try ghostLandmarks(uri, seconds)
+    }
     AsyncFunction("prepare") { (uri: String, bitrate: Int) async throws -> [String: String] in
       guard let source = URL(string: uri), source.isFileURL,
             source.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path + "/"),

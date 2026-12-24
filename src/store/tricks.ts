@@ -1,3 +1,7 @@
+import { z } from "zod";
+import catalog from "../domain/trickCatalog.json";
+import { mapCatalogTrick } from "../domain/mappers/records";
+import { mintTrickId } from "../domain/mappers/ids";
 import { fetchTricks } from "../api/endpoints";
 import type { CatalogTrick } from "../domain/models";
 import type { ApiResult } from "../api/types";
@@ -7,26 +11,35 @@ import { kv, kvKeys, kvUserKeys } from "./kv";
 import { bumpUsage, type TrickUsage } from "../domain/tricks";
 import { rememberRecentId } from "../domain/tricks";
 
-function readCatalogCache(): CatalogTrick[] {
-  const raw = kv.get(kvKeys.trickCatalog);
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as CatalogTrick[]) : [];
-  } catch {
-    return [];
+const bundled = catalog.tricks.map(mapCatalogTrick);
+const items = z.array(z.object({
+  trickId: z.string().trim().min(1).transform(mintTrickId),
+  name: z.string().trim().min(1), category: z.string().trim().min(1),
+  aliases: z.array(z.string()), difficultyTier: z.number().int().positive(),
+})).nonempty().refine((rows) => new Set(rows.map((r) => r.trickId)).size === rows.length);
+const cacheSchema = z.object({ version: z.literal(catalog.version), fetched: z.number(), items });
+let refreshing: Promise<void> | undefined;
+
+export async function refreshCatalog() {
+  if (!refreshing) {
+    refreshing = fetchTricks().then((result) => {
+      if (!result.ok) return;
+      const cache = cacheSchema.safeParse({ version: catalog.version, fetched: Date.now(), items: result.data });
+      if (cache.success) kv.set(kvKeys.trickCatalog, JSON.stringify(cache.data));
+    }).catch(() => undefined).finally(() => { refreshing = undefined; });
   }
+  return refreshing;
 }
 
-export async function loadTrickCatalog(): Promise<ApiResult<CatalogTrick[]>> {
-  const live = await fetchTricks();
-  if (live.ok) {
-    kv.set(kvKeys.trickCatalog, JSON.stringify(live.data));
-    return live;
-  }
-  const cached = readCatalogCache();
-  if (cached.length > 0) return ok(cached);
-  return live;
+// Return immediately even if the network hangs. Don't rearrange the list
+// under a skater's finger. A validated refresh applies on the next open.
+export async function loadTrickCatalog(online = true): Promise<ApiResult<CatalogTrick[]>> {
+  let cache;
+  try { cache = cacheSchema.safeParse(JSON.parse(kv.get(kvKeys.trickCatalog) ?? "null")).data; }
+  catch { /* A damaged cache must never block the picker. */ }
+  if (online && (!cache || Date.now() < cache.fetched || Date.now() - cache.fetched >= 86400000))
+    void refreshCatalog();
+  return ok(cache?.items ?? bundled);
 }
 
 export function readRecentTrickIds(): string[] {

@@ -149,6 +149,7 @@ export default function ProfileScreen() {
         )}
         {activity.isError && !offline && <Button label="Retry account sync" variant="secondary" onPress={() => void activity.refetch()} />}
         <Button label="Personalization" disabled={busy} variant="secondary" onPress={() => router.push("/personalization")} />
+        <Button label="Video storage" disabled={busy} variant="secondary" onPress={() => router.push("/storage")} />
         <Button label="Session history" disabled={busy} variant="secondary" onPress={() => router.push("/history")} />
         <Button
           label={syncing ? "Check plan sync" : isPro ? "Manage Pro" : "Subscription"}

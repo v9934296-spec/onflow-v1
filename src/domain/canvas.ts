@@ -1,3 +1,4 @@
+import facts from "../../services/api/app/schemas/event_facts.json";
 import { z } from "zod";
 import type { AnalysisResult, OutboxRow, SelectedTrick } from "./models";
 import { stanceWire } from "./tricks";
@@ -35,31 +36,17 @@ const detail = z.string().trim().min(12).max(400)
   .regex(/\b(foot|feet|heel|toe|deck|board|nose|tail|trucks?|bolts?|shoulders?|hips?|knees?|wheels?)\b/i)
   .refine((s) => !/[<>{}\d%]|\b(maybe|unclear|guess|obscured|occluded|hidden|cropped|blurry|cannot|can't|possibly|try|should|improved|better|worse|likely|appears|unable|unknown|not visible|could|would|must|need to|next time|next attempt|because|progress|confidence|score|percent)\b/i.test(s))
   .refine((s) => !/(?:^|[.!?,:—]\s*)\s*(?:please\s+)?(keep|aim|bring|move|lift|turn|hold|land|put|focus|bend|repeat|place|stay|catch|pop|jump|make sure)\b/i.test(s));
-// A frame tag alone is insufficient. Require matching plain-language visual
-// evidence in the corresponding mechanics dimension, never a score or summary.
-const supports: Record<Event, RegExp> = {
-  catch_air: /(?=.*\b(catch|caught|catches)\b)(?=.*\b(air|airborne|before contact)\b)/i,
-  catch_ground: /(?=.*\b(catch|caught|catches)\b)(?=.*\b(ground|touchdown|wheel contact)\b)/i,
-  feet_bolts: /(?=.*both feet)(?=.*\b(over|on)\b.*bolts)/i,
-  feet_center: /(?=.*both feet)(?=.*between.*(bolts|trucks))/i,
-  shoulders_parallel: /shoulders?.*(parallel|in line|aligned).*(board|deck)/i,
-  shoulders_open: /shoulders?.*(open|turn|rotate)/i,
-  both_on: /both feet.*\bon\b.*(deck|board|grip)/i,
-  front_off: /front foot (?:steps? off|stepped off|comes? off|came off|slips? off|slipped off|(?:is |was )?off|(?:lands? on|hits?|touches|on) (?:the )?(?:ground|pavement))\b/i,
-  back_off: /(?:back|rear) foot (?:steps? off|stepped off|comes? off|came off|slips? off|slipped off|(?:is |was )?off|(?:lands? on|hits?|touches|on) (?:the )?(?:ground|pavement))\b/i,
-};
+// An exact, phase-specific affirmative fact is required even for cached
+// responses from older workers. Free text can never certify an event.
 function supportsEvent(tag: Event, text: string) {
-  if (/\b(no|never|not|neither|without|but|instead|isn't|didn't|doesn't)\b/i.test(text)) return false;
-  const matches = (Object.keys(supports) as Event[]).filter((k) =>
-    events[k][0] === events[tag][0] && supports[k].test(text));
-  return matches.length === 1 && matches[0] === tag;
+  return facts[tag] === text.trim();
 }
 
 // Limited footage can still show an unrelated phase. Unknown or global
 // uncertainty blocks every claim. A cropped landing cannot ground a catch.
 function independent(text: string, limits: readonly string[]) {
   const start = /\b(setup|takeoff|pop)\b/i;
-  const end = /\b(landing|touchdown|roll.away)\b/i;
+  const end = /\b(landing|touchdown|first contact|wheel contact|roll.away)\b/i;
   return limits.every((limit) => {
     if (typeof limit !== "string" || /\b(entire|throughout|whole|all|global)\b/i.test(limit)) return false;
     return (start.test(text) && !end.test(text) && end.test(limit) && !start.test(limit)) ||
@@ -131,8 +118,8 @@ export function readEvidence(result?: AnalysisResult | null, duration?: number, 
     const [target, , , cue] = events[event];
     const supportsTrick = target === "body_alignment" ? /^ollie$/i.test(trick.canonicalName) && !trick.direction
       : target !== "timing" || /flip/i.test(trick.canonicalName);
-    const signal = grounded.filter((r) => r.name === target);
-    if (supportsTrick && signal.length === 1 && supportsEvent(event, signal[0]?.evidence ?? "")) {
+    const signal = result.mechanics.filter((r) => r?.name === target);
+    if (supportsTrick && signal.length === 1 && grounded.includes(signal[0]!) && supportsEvent(event, signal[0]?.evidence ?? "")) {
       const instrument = safeInstrument(
         target === "timing" ? { kind: "PhaseTimeline", event, at, duration } :
         target === "board_control" ? { kind: "GripTapeMap", event } :
@@ -141,7 +128,14 @@ export function readEvidence(result?: AnalysisResult | null, duration?: number, 
       if (instrument.kind !== "EvidenceRecovery") return { tier: "high", instrument, frame, cue } as const;
     }
   }
-  const observation = grounded.find((r) => independent(r.evidence ?? "", result.uncertaintyNotes));
+  // If the provider made a contradictory claim, exclude its entire target
+  // from fallback. Other, independent observations can still be useful.
+  const observation = grounded.find((r) => {
+    if (parsed.success && events[parsed.data.event][0] === r.name &&
+        (!supportsEvent(parsed.data.event, r.evidence ?? "") ||
+         result.mechanics.filter((m) => m?.name === r.name).length !== 1)) return false;
+    return independent(r.evidence ?? "", result.uncertaintyNotes);
+  });
   if (!observation) return empty;
   return { tier: "moderate", frame: null, cue: null,
     instrument: safeInstrument({ kind: "ObservationCard", detail: observation.evidence }) } as const;
@@ -149,7 +143,7 @@ export function readEvidence(result?: AnalysisResult | null, duration?: number, 
 
 export function evidenceFor(row: OutboxRow) {
   return readEvidence(row.state === "ready" && row.sealedUntil == null && row.clipId === row.analysis?.clipId
-    ? row.analysis : null, row.durationSeconds, row.trick);
+    ? row.analysis : null, row.mediaRemoved ? undefined : row.durationSeconds, row.trick);
 }
 
 export function battleRows(rows: OutboxRow[], owner: string, session: string, trick: SelectedTrick) {
@@ -158,8 +152,20 @@ export function battleRows(rows: OutboxRow[], owner: string, session: string, tr
     .sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt));
 }
 
-export function compare(prior: OutboxRow | undefined, current: OutboxRow) {
-  const unavailable = (reason: string) => ({ verified: false, reason } as const);
+export type ReplayPair = { key: string; a: Frame; b: Frame };
+export type Alignment = { key: string; previousSeconds: number; currentSeconds: number;
+  bothRendered: boolean; phaseConfirmed: boolean };
+
+export function alignmentMatches(pair: ReplayPair, check?: Alignment | null) {
+  return check?.key === pair.key && check.bothRendered === true && check.phaseConfirmed === true &&
+    Number.isFinite(check.previousSeconds) && Number.isFinite(check.currentSeconds) &&
+    check.previousSeconds >= 0 && check.currentSeconds >= 0 &&
+    Math.abs(check.previousSeconds * 1000 - pair.a.at_ms) < 50 &&
+    Math.abs(check.currentSeconds * 1000 - pair.b.at_ms) < 50;
+}
+
+export function compare(prior: OutboxRow | undefined, current: OutboxRow, check?: Alignment | null) {
+  const unavailable = (reason: string) => ({ verified: false, reason, pair: null } as const);
   if (!prior) return unavailable(current.baselineId
     ? "The previous try needs a completed review on this phone."
     : "Film another try from the same spot to compare.");
@@ -171,15 +177,25 @@ export function compare(prior: OutboxRow | undefined, current: OutboxRow) {
   if (prior.localId === current.localId || prior.clipId === current.clipId ||
       !(Date.parse(prior.capturedAt) < Date.parse(current.capturedAt)) ||
       !prior.captureTimeKnown || !current.captureTimeKnown) return unavailable("We need two different tries with known filming times.");
+  if (prior.mediaRemoved || current.mediaRemoved || !prior.localUri || !current.localUri)
+    return unavailable("Both videos need to be saved on this phone.");
   const a = evidenceFor(prior).frame, b = evidenceFor(current).frame;
   if (!a || !b) return unavailable("We need a clear look at the same movement in both clips.");
-  if (a.source === b.source) return unavailable("These are copies of the same clip.");
+  if (prior.localUri === current.localUri || a.source === b.source) return unavailable("These are copies of the same clip.");
   if (a.view !== b.view || a.width !== b.width || a.height !== b.height)
     return unavailable("Match the camera angle, framing and orientation.");
+  if (events[a.event][0] !== events[b.event][0] ||
+      (a.event !== b.event && goal.has(a.event) === goal.has(b.event)))
+    return unavailable("These clips don’t show the same change clearly.");
+  const key = JSON.stringify([current.ownerUserId, current.battleId, current.trick, prior.localId,
+    current.localId, prior.clipId, current.clipId, prior.localUri, current.localUri, a, b]);
+  const pair = { key, a, b };
+  if (!alignmentMatches(pair, check))
+    return { verified: false, pair, reason: "Confirm the same moment in both clips first." } as const;
   const delta = movement(a.event, b.event);
   if (!delta) return unavailable("These clips don’t show the same change clearly.");
   const props = { before: a.event, after: b.event, priorId: prior.localId, currentId: current.localId };
-  return { verified: true, a, b, delta, props, instrument: safeInstrument({ kind: "DeltaSync", ...props, change: delta }) } as const;
+  return { verified: true, pair, a, b, delta, props, instrument: safeInstrument({ kind: "DeltaSync", ...props, change: delta }) } as const;
 }
 
 export function breakthrough(row: OutboxRow, comparison: ReturnType<typeof compare>) {
@@ -187,7 +203,8 @@ export function breakthrough(row: OutboxRow, comparison: ReturnType<typeof compa
   const proof = row.outcome === "landed" && row.outcomeConfirmed === true
     ? { kind: "skater", outcome: row.outcome }
     : comparison.verified && comparison.delta === "improved" && comparison.props.currentId === row.localId &&
-      comparison.props.priorId === row.baselineId && evidenceFor(row).frame?.source === comparison.b.source
+      comparison.props.priorId === row.baselineId && !row.mediaRemoved &&
+      JSON.stringify(evidenceFor(row).frame) === JSON.stringify(comparison.b)
       ? { kind: "shift", ...comparison.props } : null;
   return proof ? safeInstrument({ kind: "BreakthroughCard", currentId: row.localId, proof }) : null;
 }

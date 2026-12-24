@@ -125,7 +125,7 @@ export default function SessionScreen() {
               setStartError(null);
               void (async () => {
                 try {
-                  const res = await startFreeSkateSession();
+                  const res = await startFreeSkateSession(offline);
                   if (res.ok) router.push("/trick");
                   else setStartError(toCatalogErrorKind(res.error.code ?? res.error.kind));
                 } catch {

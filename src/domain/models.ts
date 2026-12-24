@@ -108,6 +108,8 @@ export interface OutboxRow {
   readonly jobPhase?: "pending" | "processing";
   readonly baselineId?: LocalId | null;
   readonly preparedCopy?: boolean;
+  readonly mediaRemoved?: boolean;
+  readonly completedAt?: number;
   readonly schemaVersion: 1;
   readonly localId: LocalId;
   readonly ownerUserId: UserId;

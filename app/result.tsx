@@ -90,6 +90,7 @@ export default function ResultScreen() {
 
 
   useEffect(() => {
+    if (row?.mediaRemoved) { setLocalFileExists(false); return; }
     if (!row?.localUri) {
       setLocalFileExists(null);
       return;
@@ -100,7 +101,7 @@ export default function ResultScreen() {
       .then((info) => { if (active) setLocalFileExists(info.exists); })
       .catch(() => { if (active) setLocalFileExists(false); });
     return () => { active = false; };
-  }, [row?.localUri, playbackKey]);
+  }, [row?.localUri, row?.mediaRemoved, playbackKey]);
 
   useEffect(() => {
     const hit = completedResult(row?.analysis ?? queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]));

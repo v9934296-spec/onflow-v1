@@ -26,6 +26,7 @@ export async function requestAccountDeletion(userId: string) {
   } finally {
     // Erase all owner-scoped drafts even if an individual media file vanished.
     for (const key of [
+      kvUserKeys.videoRetention(userId),
       kvUserKeys.activeSessionId(userId),
       kvUserKeys.activeSession(userId),
       kvUserKeys.selectedTrick(userId),

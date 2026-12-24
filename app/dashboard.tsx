@@ -112,7 +112,7 @@ export default function HomeScreen() {
               setStartError(null);
               void (async () => {
                 try {
-                  const res = await startFreeSkateSession();
+                  const res = await startFreeSkateSession(offline);
                   if (res.ok) {
                     kv.set(kvKeys.onboardingDone, "1");
                     router.push("/trick");

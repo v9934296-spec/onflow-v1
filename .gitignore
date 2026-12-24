@@ -57,3 +57,7 @@ pgsql/
 # Local Expo module sources are required by EAS builds.
 !modules/onflow-video/ios/
 !modules/onflow-video/ios/**
+
+# Private real-world evaluation videos stay local.
+services/api/tests/regression/fixtures/clips/*
+!services/api/tests/regression/fixtures/clips/README.md

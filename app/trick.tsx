@@ -63,18 +63,18 @@ export default function TrickScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    void loadTrickCatalog().then((res) => {
+    void loadTrickCatalog(!offline).then((res) => {
       if (cancelled) return;
       if (!res.ok) setError(true);
       else {
         setError(false);
-        setTricks(res.data);
+        setTricks((current) => current ?? res.data);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [retryNonce]);
+  }, [retryNonce, offline]);
 
   useEffect(() => {
     if (wasOffline.current && !offline && error) setRetryNonce((n) => n + 1);
