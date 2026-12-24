@@ -237,10 +237,26 @@ Typecheck, lint, boundaries, release config, api:check, 223 Vitest tests and 531
 
 ## iPhone reference follow-up
 
-Commit IOS@pending. Inspected the founder’s ten-screen reference image, changed files, Expo camera and video APIs, and the queued media path. Applies across UI through QA.
+Commit `eb19fd3`. Inspected the founder’s ten-screen reference image, changed files, Expo camera and video APIs, and the queued media path. Applies across UI through QA.
 
 Changed app/(tabs)/flow.tsx, app/(tabs)/history.tsx, app/(tabs)/profile.tsx, app/_layout.tsx, app/analyzing.tsx, app/capture.tsx, app/result.tsx, app/sign-in.tsx, app/trick.tsx, modules/onflow-video/ios/OnflowVideoModule.swift, src/domain/__tests__/experience.test.ts, src/domain/__tests__/history.test.ts, src/domain/battle.ts, src/domain/experience.ts, src/domain/history.ts, src/ui/components/AttemptRead.tsx, src/ui/components/BattleCue.tsx, src/ui/components/BreakthroughCard.tsx, src/ui/components/Button.tsx, src/ui/components/CameraAction.tsx, src/ui/components/ClipStill.tsx, src/ui/components/CoachingCanvas.tsx, src/ui/components/DeltaSync.tsx, src/ui/components/FilmActions.tsx, src/ui/components/FootagePlayer.tsx, src/ui/components/MediaStage.tsx, src/ui/components/OnFlowButton.tsx, src/ui/components/RecordControl.tsx, src/ui/components/SegmentedSelector.tsx, src/ui/components/StageList.tsx, src/ui/components/TrickRow.tsx, src/ui/tokens/__tests__/tokens.test.ts, src/ui/tokens/colors.ts.
 
 Prioritized iOS with the camera menu, red shutter, native trick sheet, tape filters, Battle Mode counts, progression cards and previous/current selectors. Added an optional local iOS still preview with ownership checks. See the release assessment for a screen-by-screen source review. The HTML and device rendering remain unavailable.
 
 `npm run verify:phase0` passed typecheck, lint, boundaries, release config, API schema and all 223 tests across 40 files. `CI=1 npm run bundle:ios -- --max-workers 2` exported the iOS JS bundle. Swift compilation, permissions, previews and playback require an iOS build and device.
+
+## RELSE
+
+Commit RELSE@pending. Inspected the changed files and the task specification, native device protocol, ten-screen image, verification logs, phase ledger and branch diff.
+
+Changed docs/README.md, docs/zero-tab-release.md.
+
+`git diff --check 33f1525` passed. Compared 24 acceptance rows to the specification and verification logs. Automated checks cover 11 rows, 13 remain blocked. See the linked assessment for individual checks and missing evidence.
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-RELSE-001 Acceptance matrix | Phase sequence | VERIFIED | Recorded each required check, test scope and device dependencies. |
+| OF-RELSE-002 Weighted beta readiness assessment | Phase sequence | VERIFIED | Only the 5% automated testing and maintainability category has sufficient evidence. No overall rating. |
+| OF-RELSE-003 Hard release gates | Phase sequence | VERIFIED | NO-GO pending native build, real clip, account, privacy, persistence and store gates. |
+| OF-RELSE-004 Final documentation | Phase sequence | VERIFIED | Recorded actual tests, exports, review, blockers and rollback in zero-tab-release.md. No native timing samples. |
+| OF-RELSE-005 Pull request | Phase sequence | IMPLEMENTED | Prepare draft from feat/zero-tab-genui into main. Link follows in checkpoint. |
