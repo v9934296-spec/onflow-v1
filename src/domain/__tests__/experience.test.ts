@@ -4,7 +4,7 @@ import { mapClipJob } from "../mappers/clipJob";
 
 const read = mapClipJob({ job_id: "a", status: "completed", result: {
   review_readiness: "usable", quality_signals: {
-    motion_detected: true, video_readable: true, mechanics_dimensions: [{name: "Pop", evidence: "Tail touches down"}],
+    motion_detected: true, video_readable: true, mechanics_dimensions: [{name: "pop_explosion", evidence: "Tail touches down"}],
   },
 } });
 

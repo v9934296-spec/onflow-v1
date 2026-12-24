@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import * as FileSystem from "expo-file-system";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -22,13 +22,11 @@ import { recordOutcome } from "@/store/attempts";
 import { closeSession } from "@/store/sessionActions";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
 import { useSessionStore } from "@/store/sessionStore";
-import { AttemptRead } from "@/ui/components/AttemptRead";
-import { FeedbackRow } from "@/ui/components/FeedbackRow";
+import { CoachingCanvas } from "@/ui/components/CoachingCanvas";
 import { ConfirmDialog } from "@/ui/components/Form";
 import { MediaStage } from "@/ui/components/MediaStage";
 import { OnFlowButton } from "@/ui/components/OnFlowButton";
 import { OnFlowDivider } from "@/ui/components/OnFlowDivider";
-import { OnFlowMeta } from "@/ui/components/OnFlowMeta";
 import { OutcomeSelector } from "@/ui/components/OutcomeSelector";
 import { ReadinessBanner } from "@/ui/components/ReadinessBanner";
 import { ScreenSafeArea } from "@/ui/components/ScreenChrome";
@@ -42,12 +40,7 @@ import { color, space, textStyle } from "@/ui/tokens";
 /**
  * The read on one attempt.
  *
- * Hierarchy is footage → trick → what happened → mechanics → the skater's
- * call. The score sits near the bottom as one mono line, because a number a
- * model produced is not what the skater came here for, and the provider is
- * retained but never displayed (§11.4). Leaving without recording an outcome
- * is protected by one confirm; the outcome itself is authoritative and is
- * persisted before any request (truth rule 6).
+ * Footage, supported observations and a separately recorded skater call.
  */
 export default function ResultScreen() {
   const { clipId, localId } = useLocalSearchParams<{ clipId: string; localId?: string }>();
@@ -271,46 +264,7 @@ function OwnedScreen() {
 
         <OnFlowDivider weight="rule" />
 
-        <View style={{ paddingVertical: space.lg }}>
-          <AttemptRead
-            headline={analysis.primaryIssueLabel}
-            summary={analysis.reviewSummary}
-            cue={analysis.bestCue}
-          />
-        </View>
-
-        {analysis.mechanics.length > 0 ? (
-          <View>
-            <OnFlowDivider />
-            {analysis.mechanics.map((row) => (
-              <Fragment key={row.name}>
-                <FeedbackRow row={row} />
-                <OnFlowDivider />
-              </Fragment>
-            ))}
-          </View>
-        ) : null}
-
-        {analysis.uncertaintyNotes.length > 0 || analysis.processingNotes.length > 0 ? (
-          <View style={{ paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm }}>
-            {analysis.uncertaintyNotes.map((note) => (
-              <Text key={note} style={{ ...textStyle.bodySm, color: color.amber }}>
-                {note}
-              </Text>
-            ))}
-            {analysis.processingNotes.map((note) => (
-              <Text key={note} style={{ ...textStyle.bodySm, color: color.textTertiary }}>
-                {note}
-              </Text>
-            ))}
-          </View>
-        ) : null}
-
-        {analysis.score != null ? (
-          <View style={{ paddingHorizontal: space.lg, paddingVertical: space.md }}>
-            <OnFlowMeta items={[`Score ${analysis.score} / 10`]} font="monoLg" tone="alum" />
-          </View>
-        ) : null}
+        <CoachingCanvas result={analysis} onFilm={() => void go("/capture")} />
 
         <OnFlowDivider weight="rule" />
 

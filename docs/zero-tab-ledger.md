@@ -76,7 +76,7 @@ npm run typecheck and npx vitest run on media, tricks, reviewDraft, prepareVideo
 
 ## ATT
 
-Commit ATT@pending. Inspected the changed files and store/{outbox,upload,kv,enqueueClip,attempts}, api/endpoints, UploadProgress.
+Commit `ff3a713`. Inspected the changed files and store/{outbox,upload,kv,enqueueClip,attempts}, api/endpoints, UploadProgress.
 
 Changed app/analyzing.tsx, app/capture.tsx, app/result.tsx, src/domain/__tests__/resultLoad.test.ts, src/domain/resultLoad.ts, src/store/__tests__/captureContext.test.ts.
 
@@ -91,3 +91,22 @@ npm run typecheck and npx vitest run on resultLoad, captureContext, upload, owne
 | OF-ATT-005 Stale-response protection | Phase sequence | IMPLEMENTED | Scope polling to focused route, key result by account and IDs, reject mismatched receipts. |
 | OF-ATT-006 Retry and idempotency verification | Phase sequence | VERIFIED | Existing in-flight guard, retry paths and stable IDs under unit tests. No live billing check. |
 | OF-ATT-007 Attempt lifecycle verification | Phase sequence | IMPLEMENTED | Automated coverage only. OS interruption and restart pending. |
+
+## COACH
+
+Commit COACH@pending. Inspected the changed files and services/api/app/{schemas/clips,schemas/gemini_analysis,services/clip_review_assembly,services/progression_memory}.py, MediaStage and api/endpoints.
+
+Changed app/result.tsx, src/api/schemas/runtime.ts, src/domain/__tests__/coaching.test.ts, src/domain/__tests__/experience.test.ts, src/domain/coaching.ts, src/domain/experience.ts, src/domain/mappers/clipJob.ts, src/domain/models.ts, src/ui/components/CoachingCanvas.tsx.
+
+npm run typecheck and npx vitest run on coaching, experience, resultLoad and truth passed (24).
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-COACH-001 Analysis contract inspection | OF-ATT-007. | VERIFIED | Mapped actionable_cues and primary_issue_key. No verified timestamps or landmarks. |
+| OF-COACH-002 Evidence capability model | Phase sequence | VERIFIED | Readable, moving, usable or limited clip and explicit mechanics evidence required. |
+| OF-COACH-003 Coaching claim validation | Phase sequence | IMPLEMENTED | Withhold independent diagnoses. Target, cue, rationale and wording checks are conservative heuristics, not semantic verification. |
+| OF-COACH-004 Frame of Truth | Phase sequence | IMPLEMENTED | Use original playback. No justified frame selector. |
+| OF-COACH-005 ObservationCard | Phase sequence | IMPLEMENTED | Show named observation and at most one correction. Limited evidence excludes cues. |
+| OF-COACH-006 EvidenceRecovery | Phase sequence | IMPLEMENTED | Offer specific limitations, framing guidance and return to film. |
+| OF-COACH-007 Understand It screen | Phase sequence | IMPLEMENTED | Replaced unqualified summary/score with the coaching canvas. |
+| OF-COACH-008 Coaching verification | Phase sequence | IMPLEMENTED | Tested eligibility and invalid inputs. Live analysis unavailable. |

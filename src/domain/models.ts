@@ -51,6 +51,8 @@ export interface AnalysisResult {
   readonly processingNotes: readonly string[];
   readonly primaryIssueLabel: string | null;
   readonly bestCue: string | null;
+  readonly target?: string | null;
+  readonly correction?: { cue: string; reason: string; drill: string | null } | null;
   readonly quality: QualitySignals;
   readonly mechanics: readonly MechanicsRow[];
   readonly videoPlaybackUrl: string | null;

@@ -1,12 +1,11 @@
+import { observations } from "./coaching";
 import type { AnalysisResult, AttemptOutcome } from "./models";
 
 export type Stage = "film" | "understand" | "measure" | "land";
 
 export function eligibility(result: AnalysisResult | null, outcome: AttemptOutcome | null, comparable: boolean) {
   const completed = result?.status === "completed";
-  const understand = completed && (result.readiness === "usable" || result.readiness === "limited")
-    && result.quality.videoReadable === true && result.quality.motionDetected === true
-    && result.mechanics.some(row => row.name.trim() && row.evidence?.trim());
+  const understand = completed && observations(result).length > 0;
   return {
     film: true,
     understand,

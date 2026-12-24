@@ -17,6 +17,10 @@ export interface ClipJobInput {
     processing_notes?: string[];
     primary_issue_label?: string | null;
     best_cue?: string | null;
+    primary_issue_key?: string | null;
+    skate_clip_review?: {
+      actionable_cues?: Array<{ cue: string; why_it_matters: string; drill?: string | null }>;
+    } | null;
     quality_signals?: {
       video_readable?: boolean | null;
       motion_detected?: boolean | null;
@@ -43,6 +47,7 @@ export function mapReadiness(raw: string | null | undefined): Readiness | null {
 
 export function mapClipJob(job: ClipJobInput): AnalysisResult {
   const result = job.result ?? null;
+  const action = result?.skate_clip_review?.actionable_cues?.find(c => c.cue === result.best_cue);
   const quality = result?.quality_signals;
   const readiness = mapReadiness(result?.review_readiness ?? null);
   const rawScore = result?.normalized_review?.score ?? result?.land_score ?? null;
@@ -78,6 +83,10 @@ export function mapClipJob(job: ClipJobInput): AnalysisResult {
     processingNotes: result?.processing_notes ?? [],
     primaryIssueLabel: canAssess ? result?.primary_issue_label ?? null : null,
     bestCue: canAssess ? result?.best_cue ?? null : null,
+    target: canAssess ? result?.primary_issue_key ?? null : null,
+    correction: canAssess && action ? {
+      cue: action.cue, reason: action.why_it_matters, drill: action.drill ?? null,
+    } : null,
     quality: { videoReadable, motionDetected },
     mechanics: canAssess ? mechanics : [],
     videoPlaybackUrl: result?.video_playback_url ?? null,
