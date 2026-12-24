@@ -51,7 +51,7 @@ import { color, space, textStyle } from "@/ui/tokens";
  */
 export default function ResultScreen() {
   const { clipId, localId } = useLocalSearchParams<{ clipId: string; localId?: string }>();
-  const owner = useAuthStore(s => s.userId);
+  const owner = useAuthStore((s) => s.userId);
   return owner ? <OwnedScreen key={JSON.stringify([owner, localId, clipId])} /> : null;
 }
 
@@ -63,7 +63,7 @@ function OwnedScreen() {
   const rows = useOwnedRows();
   const [measure, setMeasure] = useState(false);
   const scroll = useRef<ScrollView>(null);
-  const activeTrick = useSessionStore(s => s.trick);
+  const activeTrick = useSessionStore((s) => s.trick);
   const saveLock = useRef(false);
   const [cueError, setCueError] = useState(false);
   const [saveError, setSaveError] = useState(false);
@@ -80,11 +80,12 @@ function OwnedScreen() {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [saving, setSaving] = useState(false);
   /** The outbox row this clip came from: its own trick, local file and recorded call. */
-  const row = rows.find(r => r.localId === localId && r.clipId === clipId && r.state === "ready");
+  const row = rows.find((r) => r.localId === localId && r.clipId === clipId && r.state === "ready");
   const [localFileExists, setLocalFileExists] = useState<boolean | null>(null);
   const [recorded, setRecorded] = useState(false);
-  const delivery = useSessionAttemptsStore((s) => s.userId === currentUserId
-    ? s.queue.find((entry) => entry.attempt.id === `clip-${localId}`) : undefined);
+  const delivery = useSessionAttemptsStore((s) =>
+    s.userId === currentUserId ? s.queue.find((entry) => entry.attempt.id === `clip-${localId}`) : undefined,
+  );
   const trick = row?.trick;
   const canRecord = !!row?.sessionId && !!trick && row.state === "ready";
   const offline = useOffline();
@@ -119,13 +120,22 @@ function OwnedScreen() {
     let active = true;
     setLocalFileExists(null);
     void FileSystem.getInfoAsync(row.localUri)
-      .then((info) => { if (active) setLocalFileExists(info.exists); })
-      .catch(() => { if (active) setLocalFileExists(false); });
-    return () => { active = false; };
+      .then((info) => {
+        if (active) setLocalFileExists(info.exists);
+      })
+      .catch(() => {
+        if (active) setLocalFileExists(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [row?.localUri, playbackKey]);
 
   useEffect(() => {
-    const hit = completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]), clipId);
+    const hit = completedResult(
+      queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]),
+      clipId,
+    );
     if (hit) {
       setAnalysis(hit);
       setPhase("ready");
@@ -199,8 +209,15 @@ function OwnedScreen() {
       <ScreenSafeArea>
         {phase === "failed" && errorKind ? (
           <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
-            {row && <MediaStage uri={row.localUri} fileExists={localFileExists} playbackKey={playbackKey}
-              accessibilityLabel="Saved footage" onRetry={() => setPlaybackKey(n => n + 1)} />}
+            {row && (
+              <MediaStage
+                uri={row.localUri}
+                fileExists={localFileExists}
+                playbackKey={playbackKey}
+                accessibilityLabel="Saved footage"
+                onRetry={() => setPlaybackKey((n) => n + 1)}
+              />
+            )}
             <ErrorPanel
               kind={errorKind}
               onPrimary={() => {
@@ -245,7 +262,12 @@ function OwnedScreen() {
   const landed = stages.land && delivery?.state !== "dead";
   const highlight = milestone(current, rows, recorded ? outcome : null, !!delivery);
   const disagrees =
-    recorded && analysis.engineLanded != null && analysis.engineLanded !== "unclear" &&
+    stages.understand &&
+    analysis.readiness === "usable" &&
+    !analysis.uncertaintyNotes.length &&
+    recorded &&
+    analysis.engineLanded != null &&
+    analysis.engineLanded !== "unclear" &&
     outcome != null &&
     (analysis.engineLanded === "yes") !== (outcome === "landed");
 
@@ -253,39 +275,58 @@ function OwnedScreen() {
     <ScreenSafeArea>
       <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: space.xl }}>
         {comparing && pair ? (
-          <DeltaSync pair={pair} close={() => setMeasure(false)} />
-        ) : <>
-        <MediaStage
-          uri={localFileExists === true && row ? row.localUri : analysis.videoPlaybackUrl ?? row?.localUri ?? null}
-          fileExists={localFileExists}
-          playbackKey={playbackKey}
-          accessibilityLabel={`${trick?.canonicalName ?? "Attempt"} footage`}
-          onRetry={() => setPlaybackKey((n) => n + 1)}
-        />
+          <DeltaSync
+            pair={pair}
+            close={() => {
+              setMeasure(false);
+              scroll.current?.scrollTo({ y: 0, animated: false });
+            }}
+          />
+        ) : (
+          <>
+            <MediaStage
+              uri={
+                localFileExists === true && row
+                  ? row.localUri
+                  : (analysis.videoPlaybackUrl ?? row?.localUri ?? null)
+              }
+              fileExists={localFileExists}
+              playbackKey={playbackKey}
+              accessibilityLabel={`${trick?.canonicalName ?? "Attempt"} footage`}
+              onRetry={() => setPlaybackKey((n) => n + 1)}
+            />
 
-        <TrickSlate
-          name={trick?.canonicalName ?? analysis.calledTrick ?? "Attempt"}
-          modifiers={[trick?.stance, trick?.direction]}
-        />
+            <TrickSlate
+              name={trick?.canonicalName ?? analysis.calledTrick ?? "Attempt"}
+              modifiers={[trick?.stance, trick?.direction]}
+            />
 
-        {landed && <BreakthroughCard pending={!!delivery} milestone={highlight} />}
-        {analysis.readiness && analysis.readiness !== "usable" ? (
-          <View style={{ paddingHorizontal: space.lg, paddingBottom: space.md }}>
-            <ReadinessBanner readiness={analysis.readiness} />
-          </View>
-        ) : null}
+            {landed && <BreakthroughCard pending={!!delivery} milestone={highlight} />}
+            {analysis.readiness && analysis.readiness !== "usable" ? (
+              <View style={{ paddingHorizontal: space.lg, paddingBottom: space.md }}>
+                <ReadinessBanner readiness={analysis.readiness} />
+              </View>
+            ) : null}
 
-        <OnFlowDivider weight="rule" />
+            <OnFlowDivider weight="rule" />
 
-        <CoachingCanvas result={analysis} onFilm={() => void go("/capture")} />
-        {stages.measure ? (
-          <OnFlowButton label="Measure the shift" variant="secondary" onPress={() => { setMeasure(true); scroll.current?.scrollTo({ y: 0, animated: false }); }} />
-        ) : stages.understand ? (
-          <Text style={{ ...textStyle.body, color: color.alum, padding: space.lg }}>
-            To compare, film two clear landings with the same trick, stance and direction selected.
-          </Text>
-        ) : null}
-        </>}
+            <CoachingCanvas result={analysis} onFilm={() => void go("/capture")} />
+            {stages.measure ? (
+              <OnFlowButton
+                label="Measure the shift"
+                variant="secondary"
+                onPress={() => {
+                  setMeasure(true);
+                  scroll.current?.scrollTo({ y: 0, animated: false });
+                }}
+              />
+            ) : stages.understand ? (
+              <Text style={{ ...textStyle.body, color: color.alum, padding: space.lg }}>
+                To compare, film two clear landings with the same trick, stance and direction selected.
+              </Text>
+            ) : null}
+          </>
+        )}
 
         <OnFlowDivider weight="rule" />
 
@@ -295,37 +336,51 @@ function OwnedScreen() {
           </Text>
         ) : landed && !comparing ? null : recorded && outcome ? (
           <Text style={{ ...textStyle.body, color: color.textPrimary, padding: space.lg }}>
-            Your call · {outcomeCopy[outcome].label}{delivery ? " · Pending sync" : ""}
+            Your call · {outcomeCopy[outcome].label}
+            {delivery ? " · Pending sync" : ""}
           </Text>
         ) : canRecord ? (
           <>
             <Text style={{ ...textStyle.h2, color: color.textPrimary, padding: space.lg }}>
               {outcomePrompt.toUpperCase()}
             </Text>
-            <OutcomeSelector value={outcome} onChange={(next) => { if (!saving) setOutcome(next); }} />
+            <OutcomeSelector
+              value={outcome}
+              onChange={(next) => {
+                if (!saving) setOutcome(next);
+              }}
+            />
             {outcome ? (
-              <OnFlowButton label="Save my call" loading={saving} onPress={() => {
-                void save().then(ok => {
-                  if (!ok) return;
-                  setMeasure(false);
-                  scroll.current?.scrollTo({ y: 0, animated: false });
-                });
-              }} />
+              <OnFlowButton
+                label="Save my call"
+                loading={saving}
+                onPress={() => {
+                  void save().then((ok) => {
+                    if (!ok) return;
+                    setMeasure(false);
+                    scroll.current?.scrollTo({ y: 0, animated: false });
+                  });
+                }}
+              />
             ) : null}
           </>
         ) : null}
-        {cueError && <Text accessibilityRole="alert" style={{ ...textStyle.body, color: color.amber }}>
-          Couldn’t update the coaching saved on this phone.
-        </Text>}
-        {saveError ? <Text accessibilityRole="alert" style={{ ...textStyle.body, color: color.red }}>
-          Couldn’t confirm this outcome. Check sync status in History.
-        </Text> : null}
+        {cueError && (
+          <Text accessibilityRole="alert" style={{ ...textStyle.body, color: color.amber }}>
+            Couldn’t update the coaching saved on this phone.
+          </Text>
+        )}
+        {saveError ? (
+          <Text accessibilityRole="alert" style={{ ...textStyle.body, color: color.red }}>
+            Couldn’t confirm this outcome. Check sync status in History.
+          </Text>
+        ) : null}
 
         {disagrees && outcome ? (
           <View style={{ paddingHorizontal: space.lg, paddingTop: space.md }}>
             <Text style={{ ...textStyle.bodySm, color: color.alum }}>
-              You recorded {outcomeCopy[outcome].label.toLowerCase()}. The engine read{" "}
-              {analysis.engineLanded}. Your call is the record.
+              You recorded {outcomeCopy[outcome].label.toLowerCase()}. The engine read {analysis.engineLanded}
+              . Your call is the record.
             </Text>
           </View>
         ) : null}
@@ -342,34 +397,39 @@ function OwnedScreen() {
       >
         {session && row?.sessionId === session.id ? (
           <>
-        <OnFlowButton
-          label={sameTrick(activeTrick, trick) ? "Next attempt" : "Return to camera"}
-          size="hero"
-          haptic
-          loading={saving}
-          onPress={() => void go("/capture")}
-        />
-        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-          <OnFlowButton
-            label="Change trick"
-            size="compact"
-            variant="secondary"
-            disabled={saving}
-            onPress={() => void go("/trick")}
-          />
-          <OnFlowButton
-            label="End session"
-            size="compact"
-            variant="quiet"
-            disabled={saving}
-            onPress={() => setConfirmEnd(true)}
-          />
-        </View>
+            <OnFlowButton
+              label={sameTrick(activeTrick, trick) ? "Next attempt" : "Return to camera"}
+              size="hero"
+              haptic
+              loading={saving}
+              onPress={() => void go("/capture")}
+            />
+            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+              <OnFlowButton
+                label="Change trick"
+                size="compact"
+                variant="secondary"
+                disabled={saving}
+                onPress={() => void go("/trick")}
+              />
+              <OnFlowButton
+                label="End session"
+                size="compact"
+                variant="quiet"
+                disabled={saving}
+                onPress={() => setConfirmEnd(true)}
+              />
+            </View>
           </>
         ) : (
           <>
             <OnFlowButton label="Return to camera" loading={saving} onPress={() => void go("/capture")} />
-            <OnFlowButton label="Progression Tape" variant="secondary" disabled={saving} onPress={() => void go("/history")} />
+            <OnFlowButton
+              label="Progression Tape"
+              variant="secondary"
+              disabled={saving}
+              onPress={() => void go("/history")}
+            />
           </>
         )}
       </View>
@@ -380,7 +440,10 @@ function OwnedScreen() {
         body="The clip stays in History either way."
         primaryLabel="Save and leave"
         secondaryLabel="Leave without recording"
-        onPrimary={() => { setConfirmLeave(false); void go("/history"); }}
+        onPrimary={() => {
+          setConfirmLeave(false);
+          void go("/history");
+        }}
         onSecondary={() => {
           setConfirmLeave(false);
           router.replace("/flow");
@@ -399,8 +462,12 @@ function OwnedScreen() {
         onPrimary={() => {
           setConfirmEnd(false);
           void (async () => {
-            if (!(await save()) || useAuthStore.getState().userId !== currentUserId ||
-                useSessionStore.getState().session?.id !== row?.sessionId) return;
+            if (
+              !(await save()) ||
+              useAuthStore.getState().userId !== currentUserId ||
+              useSessionStore.getState().session?.id !== row?.sessionId
+            )
+              return;
             await closeSession();
             router.replace("/flow");
           })();
@@ -435,6 +502,8 @@ function OwnedScreen() {
   }
 
   async function go(to: "/capture" | "/trick" | "/history"): Promise<void> {
-    if (await save() && useAuthStore.getState().userId === currentUserId) router.replace(to);
+    if (!(await save()) || useAuthStore.getState().userId !== currentUserId) return;
+    if (to === "/capture") router.dismissTo("/");
+    else router.replace(to);
   }
 }

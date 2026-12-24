@@ -26,7 +26,7 @@ export function AttemptRead({
     <View style={{ gap: space.md }}>
       {headline || summary ? (
         <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
-          <OnFlowMeta items={["Read"]} tone="tertiary" />
+          <OnFlowMeta items={["Observed in your clip"]} tone="alum" />
           {headline ? (
             <Text style={{ ...textStyle.h2, color: color.textPrimary }}>{headline}</Text>
           ) : null}

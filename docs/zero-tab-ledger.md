@@ -201,7 +201,7 @@ npm run typecheck and npx vitest run history, experience, sessionAttempts and ou
 
 ## REL
 
-Commit REL@pending. Inspected the changed files and app/_layout.tsx, profile.tsx, store/{accountActions,authStore,net,sessionAttempts,upload,billingStore} and domain/leaveGuard.
+Commit `b427305`. Inspected the changed files and app/_layout.tsx, profile.tsx, store/{accountActions,authStore,net,sessionAttempts,upload,billingStore} and domain/leaveGuard.
 
 Changed app/result.tsx, app/review.tsx, src/store/__tests__/outboxStore.test.ts, src/store/__tests__/reconcile.test.ts, src/store/outbox.ts, src/store/reconcile.ts, src/ui/hooks/useLeaveGuard.ts.
 
@@ -217,3 +217,20 @@ npm run typecheck, npx vitest run src/store/__tests__ plus connectivity, outbox 
 | OF-REL-006 Consent and privacy | Phase sequence | VERIFIED | Opt-out receipt and account checks retained. No change to retention consent. Live revocation untested. |
 | OF-REL-007 Error and recovery consistency | Phase sequence | IMPLEMENTED | Offer owned playback on result fetch failure. Omit unsupported historical attempt numbers. |
 | OF-REL-008 Reliability verification | Phase sequence | VERIFIED | 114 automated assertions at test-case level. Native limits above. |
+
+## QA
+
+Commit QA@pending. Inspected the changed files and docs/physical-device-release-gate.md, package scripts and diff from 33f1525.
+
+Changed app/(tabs)/flow.tsx, app/analyzing.tsx, app/capture.tsx, app/result.tsx, app/review.tsx, src/api/schemas/__tests__/optionalCoaching.test.ts, src/api/schemas/runtime.ts, src/domain/__tests__/coaching.test.ts, src/domain/__tests__/experience.test.ts, src/domain/__tests__/history.test.ts, src/domain/battle.ts, src/domain/coaching.ts, src/domain/delta.ts, src/domain/experience.ts, src/domain/instruments.ts, src/domain/milestone.ts, src/store/__tests__/captureContext.test.ts, src/store/__tests__/reconcile.test.ts, src/ui/components/AttemptRead.tsx, src/ui/components/BattleCue.tsx, src/ui/components/BreakthroughCard.tsx, src/ui/components/Canvas.tsx, src/ui/components/CoachingCanvas.tsx, src/ui/components/DeltaSync.tsx, src/ui/components/FilmActions.tsx.
+
+Typecheck, lint, boundaries, release config, api:check, 223 Vitest tests and 531 API tests with 4 skipped passed. Expo iOS and Android JS exports passed. New iPhone screenshot received after this checkpoint, see follow-up.
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-QA-001 Native visual inspection | Phase sequence | BLOCKED | No iOS simulator or device. Screenshot available for source review only. |
+| OF-QA-002 Accessibility verification | Phase sequence | IMPLEMENTED | Reviewed labels, scaling, contrast and targets, isolated scrollable cues. VoiceOver and rendered screens untested. |
+| OF-QA-003 Performance inspection | Phase sequence | BLOCKED | Native timings UNMEASURED. No device samples. |
+| OF-QA-004 Legacy UI retirement | Phase sequence | DEFERRED | Keep previous overview and unreferenced UI until native replacements verified. |
+| OF-QA-005 Full repository verification | Phase sequence | VERIFIED | All automated phase checks above. Installed native gate remains open. |
+| OF-QA-006 Final regression correction | Phase sequence | IMPLEMENTED | Fixed malformed optional coaching fallback, uncertainty, live pending counts and layout risks. |

@@ -3,7 +3,11 @@ import type { AnalysisResult, AttemptOutcome } from "./models";
 
 export type Stage = "film" | "understand" | "measure" | "land";
 
-export function eligibility(result: AnalysisResult | null, outcome: AttemptOutcome | null, comparable: boolean) {
+export function eligibility(
+  result: AnalysisResult | null,
+  outcome: AttemptOutcome | null,
+  comparable: boolean,
+) {
   const completed = result?.status === "completed";
   const understand = completed && observations(result).length > 0;
   return {

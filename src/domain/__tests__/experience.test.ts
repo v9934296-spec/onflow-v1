@@ -2,16 +2,27 @@ import { expect, it } from "vitest";
 import { eligibility, resolveStage } from "../experience";
 import { mapClipJob } from "../mappers/clipJob";
 
-const read = mapClipJob({ job_id: "a", status: "completed", result: {
-  review_readiness: "usable", quality_signals: {
-    motion_detected: true, video_readable: true, mechanics_dimensions: [{name: "pop_explosion", evidence: "Tail touches down"}],
+const read = mapClipJob({
+  job_id: "a",
+  status: "completed",
+  result: {
+    review_readiness: "usable",
+    quality_signals: {
+      motion_detected: true,
+      video_readable: true,
+      mechanics_dimensions: [{ name: "pop_explosion", evidence: "Tail touches down" }],
+    },
   },
-} });
+});
 
 it("does not promote processing or unusable footage", () => {
   expect(eligibility({ ...read, status: "processing" }, null, true).understand).toBe(false);
   expect(eligibility({ ...read, readiness: "insufficient" }, "missed", true)).toEqual({
-    film: true, recovery: true, land: false, measure: false, understand: false,
+    film: true,
+    recovery: true,
+    land: false,
+    measure: false,
+    understand: false,
   });
 });
 

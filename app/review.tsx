@@ -4,12 +4,7 @@ import * as FileSystem from "expo-file-system";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { leaveDecision } from "@/domain/leaveGuard";
-import {
-  formatClipLength,
-  formatFileSize,
-  isLocalMediaUri,
-  mayDeleteWorkingFile,
-} from "@/domain/media";
+import { formatClipLength, formatFileSize, isLocalMediaUri, mayDeleteWorkingFile } from "@/domain/media";
 import { useAuthStore } from "@/store/authStore";
 import { releaseReview, reviewDraft } from "@/store/reviewDraft";
 import { prepareVideo } from "@/store/prepareVideo";
@@ -38,7 +33,6 @@ export default function ReviewScreen() {
   const insets = useSafeAreaInsets();
   const { take: takeId } = useLocalSearchParams<{ take?: string }>();
   const owner = useAuthStore((s) => s.userId);
-
 
   const [offerOriginal, setOfferOriginal] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -102,7 +96,8 @@ export default function ReviewScreen() {
   }
 
   async function accept(useOriginal = false) {
-    if (enqueueInFlight.current || !owner || reviewDraft(takeId, useAuthStore.getState().userId) !== take) return;
+    if (enqueueInFlight.current || !owner || reviewDraft(takeId, useAuthStore.getState().userId) !== take)
+      return;
     enqueueInFlight.current = true;
     setBusy(true);
     setFailed(false);
@@ -129,7 +124,10 @@ export default function ReviewScreen() {
         mediaKind: take.mediaKind,
         capturedAt: imported && prepared?.capturedAt ? prepared.capturedAt : take.capturedAt,
       });
-      if (!localId) { setFailed(true); return; }
+      if (!localId) {
+        setFailed(true);
+        return;
+      }
       releaseReview(takeId, owner);
       if (useAuthStore.getState().userId === owner) router.replace(`/analyzing?localId=${localId}`);
     } catch {
@@ -137,10 +135,11 @@ export default function ReviewScreen() {
     } finally {
       setBusy(false);
       enqueueInFlight.current = false;
-      if (prepared) await prepared.cleanup().catch(() => {
-        // Only a temporary derivative remains. Never retry an accepted upload for this.
-        console.warn("Temporary video cleanup deferred to iOS");
-      });
+      if (prepared)
+        await prepared.cleanup().catch(() => {
+          // Only a temporary derivative remains. Never retry an accepted upload for this.
+          console.warn("Temporary video cleanup deferred to iOS");
+        });
     }
   }
 
@@ -192,10 +191,20 @@ export default function ReviewScreen() {
         onPrimary={() => void accept(true)}
         onSecondary={() => setOfferOriginal(false)}
       />
-      {busy && <Text accessibilityLiveRegion="polite" style={{ ...textStyle.body, color: color.textPrimary, padding: space.md }}>
-        Preparing your clip…
-      </Text>}
-      {failed ? <ErrorPanel kind={take.sizeBytes > compressionContract.maxBytes ? "clip_too_large" : "clip_unreadable"} onPrimary={() => setFailed(false)} /> : null}
+      {busy && (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ ...textStyle.body, color: color.textPrimary, padding: space.md }}
+        >
+          Preparing your clip…
+        </Text>
+      )}
+      {failed ? (
+        <ErrorPanel
+          kind={take.sizeBytes > compressionContract.maxBytes ? "clip_too_large" : "clip_unreadable"}
+          onPrimary={() => setFailed(false)}
+        />
+      ) : null}
 
       <OnFlowDivider />
       <View

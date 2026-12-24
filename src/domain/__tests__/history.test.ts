@@ -7,56 +7,119 @@ import { mintSessionId, mintClipId, mintLocalId, mintTrickId, mintUserId } from 
 import type { ClipHistoryItem, OutboxRow } from "../models";
 
 const receipt: ClipHistoryItem = {
-  id: "receipt", session_id: null, trick_id: "kickflip", stance: "switch",
-  direction: "backside", upload_status: "analyzed", duration_seconds: 5,
-  created_at: "2026-10-05T00:00:00Z", captured_at: "2026-10-02T00:00:00Z",
+  id: "receipt",
+  session_id: null,
+  trick_id: "kickflip",
+  stance: "switch",
+  direction: "backside",
+  upload_status: "analyzed",
+  duration_seconds: 5,
+  created_at: "2026-10-05T00:00:00Z",
+  captured_at: "2026-10-02T00:00:00Z",
 };
 const local: OutboxRow = {
-  schemaVersion: 1, ownerUserId: mintUserId("owner"), localId: mintLocalId("take"),
-  state: "ready", clipId: mintClipId("receipt"), sessionId: null,
-  localUri: "file:///take.mp4", mediaKind: "recorded", mimeType: "video/mp4", sizeBytes: 100,
-  capturedAt: "2026-10-03T12:00:00Z", durationSeconds: 5, bytesUploaded: 100,
-  attemptCount: 0, nextRetryAt: null, errorKind: null, outcome: "missed",
-  trick: { trickId: mintTrickId("kickflip"), canonicalName: "Kickflip", stance: "Switch", direction: "Backside" },
+  schemaVersion: 1,
+  ownerUserId: mintUserId("owner"),
+  localId: mintLocalId("take"),
+  state: "ready",
+  clipId: mintClipId("receipt"),
+  sessionId: null,
+  localUri: "file:///take.mp4",
+  mediaKind: "recorded",
+  mimeType: "video/mp4",
+  sizeBytes: 100,
+  capturedAt: "2026-10-03T12:00:00Z",
+  durationSeconds: 5,
+  bytesUploaded: 100,
+  attemptCount: 0,
+  nextRetryAt: null,
+  errorKind: null,
+  outcome: "missed",
+  trick: {
+    trickId: mintTrickId("kickflip"),
+    canonicalName: "Kickflip",
+    stance: "Switch",
+    direction: "Backside",
+  },
 };
 
 it("merges server pages by identity and keeps the manual call and local route", () => {
-  const entries = historyEntries([local], [receipt, receipt, {...receipt, id:"old"}], [], new Set(["receipt"]));
-  expect(entries.map((item) => item.id)).toEqual(["receipt","old"]);
-  expect(entries[0]).toMatchObject({unread:false,href:"/result?clipId=receipt&localId=take"});
+  const entries = historyEntries(
+    [local],
+    [receipt, receipt, { ...receipt, id: "old" }],
+    [],
+    new Set(["receipt"]),
+  );
+  expect(entries.map((item) => item.id)).toEqual(["receipt", "old"]);
+  expect(entries[0]).toMatchObject({ unread: false, href: "/result?clipId=receipt&localId=take" });
   expect(entries[0]?.details).toContain("missed");
   expect(entries[1]?.unread).toBe(true);
   expect(groupByTrick(entries)).toHaveLength(1);
 });
 
 it("filters sealed and cancelled media and never opens an unprocessed account clip", () => {
-  const rows = historyEntries([{...local,sealedUntil:20},{...local,state:"cancelled"}],
-    [{...receipt,upload_status:"pending"}], [], new Set());
+  const rows = historyEntries(
+    [
+      { ...local, sealedUntil: 20 },
+      { ...local, state: "cancelled" },
+    ],
+    [{ ...receipt, upload_status: "pending" }],
+    [],
+    new Set(),
+  );
   expect(rows).toHaveLength(1);
-  expect(rows[0]).toMatchObject({href:null,unread:false,at:receipt.captured_at});
+  expect(rows[0]).toMatchObject({ href: null, unread: false, at: receipt.captured_at });
 });
 
 it("restores the latest eligible battle cue, scoped to owner, session, trick and stance", () => {
-  const item = { clipId:"receipt", target:"balance" as const, limited:false, evidence:"Weight shifts", cue:"Center your weight", drill:null };
-  const a = { ...local, sessionId: mintSessionId("s"), coaching:[item] };
-  const newer = { ...a, localId:mintLocalId("later"), capturedAt:"2026-10-04T00:00:00Z", coaching:[] };
+  const item = {
+    clipId: "receipt",
+    target: "balance" as const,
+    limited: false,
+    evidence: "Weight shifts",
+    cue: "Center your weight",
+    drill: null,
+  };
+  const a = { ...local, sessionId: mintSessionId("s"), coaching: [item] };
+  const newer = { ...a, localId: mintLocalId("later"), capturedAt: "2026-10-04T00:00:00Z", coaching: [] };
   const read = (rows: OutboxRow[]) => battle(rows, "owner", "s", local.trick!);
   expect(read([a]).cue).toBe(item.cue);
-  expect(read([newer,a]).cue).toBeNull();
-  expect(read([{ ...newer, state:"analyzing" }, a])).toEqual({count:2, pending:["later"], cue:item.cue});
-  expect(read([{...a, ownerUserId:mintUserId("other")}, {...a,sessionId:null},
-    {...a,trick:{...a.trick!,stance:"Regular"}}, {...a,sealedUntil:1}, {...a,state:"cancelled"}]).count).toBe(0);
-  expect(read([{...a,clipId:mintClipId("wrong")}]).cue).toBeNull();
+  expect(read([newer, a]).cue).toBeNull();
+  expect(read([{ ...newer, state: "analyzing" }, a])).toEqual({
+    count: 2,
+    pending: ["later"],
+    cue: item.cue,
+  });
+  expect(
+    read([
+      { ...a, ownerUserId: mintUserId("other") },
+      { ...a, sessionId: null },
+      { ...a, trick: { ...a.trick!, stance: "Regular" } },
+      { ...a, sealedUntil: 1 },
+      { ...a, state: "cancelled" },
+    ]).count,
+  ).toBe(0);
+  expect(read([{ ...a, clipId: mintClipId("wrong") }]).cue).toBeNull();
 });
 
 it("keeps pending and failed clips without recycling an old observation", () => {
-  const coaching = [{ clipId:"receipt", target:"timing" as const, limited:true, evidence:"Tail touches first", cue:null, drill:null }];
+  const coaching = [
+    {
+      clipId: "receipt",
+      target: "timing" as const,
+      limited: true,
+      evidence: "Tail touches first",
+      cue: null,
+      drill: null,
+    },
+  ];
   const tape = (rows: OutboxRow[]) => historyEntries(rows, [], [], new Set());
   expect(tape([])).toEqual([]);
-  expect(tape([{ ...local, coaching, outcome:"landed" }])[0]).toMatchObject({
-    observation:"Limited · timing · Tail touches first", details: expect.stringContaining("landed"),
+  expect(tape([{ ...local, coaching, outcome: "landed" }])[0]).toMatchObject({
+    observation: "Limited · timing · Tail touches first",
+    details: expect.stringContaining("landed"),
   });
-  for (const state of ["pending","failed_permanent","failed_retryable"] as const) {
+  for (const state of ["pending", "failed_permanent", "failed_retryable"] as const) {
     const entry = tape([{ ...local, state, coaching }])[0];
     expect(entry?.href).toContain("/analyzing");
     expect(entry?.observation).toBeUndefined();
@@ -65,33 +128,55 @@ it("keeps pending and failed clips without recycling an old observation", () => 
 
 it("compares only matching landing reviews, regardless of outcome or direction of change", () => {
   function take(id: string, day: number, rating: number | null, model = "same") {
-    return { ...local, localId:mintLocalId(id), clipId:mintClipId(id), capturedAt:`2026-01-0${day}T00:00:00Z`,
-      coaching:[{clipId:id, limited:false, target:"landing_control" as const, evidence:"Foot touches down", cue:null, drill:null, rating, model}] };
+    return {
+      ...local,
+      localId: mintLocalId(id),
+      clipId: mintClipId(id),
+      capturedAt: `2026-01-0${day}T00:00:00Z`,
+      coaching: [
+        {
+          clipId: id,
+          limited: false,
+          target: "landing_control" as const,
+          evidence: "Foot touches down",
+          cue: null,
+          drill: null,
+          rating,
+          model,
+        },
+      ],
+    };
   }
-  const a = take("a",1,4);
-  const b = take("b",2,7);
-  const c = take("c",3,6);
-  expect(compare(a,b)?.change).toBe("improved");
-  expect(compare(b,{...c,outcome:"landed"})?.change).toBe("worsened");
-  expect(compare(a,take("b",2,4))?.change).toBe("unchanged");
-  expect(compare(a,take("b",2,null))?.change).toBe("indeterminate");
-  expect(compare(a,take("b",2,8,"different"))?.change).toBe("indeterminate");
-  expect(selectBaseline([b,a],c)?.previous.clipId).toBe("b");
-  expect(selectBaseline([],c)).toBeNull();
-  for (const other of [b, {...a, coaching:[]}, {...a,ownerUserId:mintUserId("else")},
-    {...a, trick:{...a.trick!,stance:null}}, {...a,trick:{...a.trick!,direction:null}},
-    {...a,trick:{...a.trick!,trickId:mintTrickId("other")}},
-    {...a,coaching:[{...a.coaching[0]!,target:"balance" as const}]},
-    {...a,coaching:[{...a.coaching[0]!,limited:true}]}]) expect(compare(other,b)).toBeNull();
+  const a = take("a", 1, 4);
+  const b = take("b", 2, 7);
+  const c = take("c", 3, 6);
+  expect(compare(a, b)?.change).toBe("improved");
+  expect(compare(b, { ...c, outcome: "landed" })?.change).toBe("worsened");
+  expect(compare(a, take("b", 2, 4))?.change).toBe("unchanged");
+  expect(compare(a, take("b", 2, null))?.change).toBe("indeterminate");
+  expect(compare(a, take("b", 2, 8, "different"))?.change).toBe("indeterminate");
+  expect(selectBaseline([b, a], c)?.previous.clipId).toBe("b");
+  expect(selectBaseline([], c)).toBeNull();
+  for (const other of [
+    b,
+    { ...a, coaching: [] },
+    { ...a, ownerUserId: mintUserId("else") },
+    { ...a, trick: { ...a.trick!, stance: null } },
+    { ...a, trick: { ...a.trick!, direction: null } },
+    { ...a, trick: { ...a.trick!, trickId: mintTrickId("other") } },
+    { ...a, coaching: [{ ...a.coaching[0]!, target: "balance" as const }] },
+    { ...a, coaching: [{ ...a.coaching[0]!, limited: true }] },
+  ])
+    expect(compare(other, b).change).toBe("incompatible");
 });
 
 it("qualifies a first recorded make without assuming an earlier miss or mechanical improvement", () => {
-  const made = {...local,sessionId:mintSessionId("s"),outcome:"landed" as const};
-  const older = {...made,localId:mintLocalId("earlier"),capturedAt:"2026-01-01T00:00:00Z"};
-  expect(milestone(made,[made],"landed",false)).toContain("First recorded make");
-  expect(milestone(made,[older],"landed",false)).toBeNull();
-  expect(milestone(made,[{...older,ownerUserId:mintUserId("other")}],"landed",false)).toBeTruthy();
-  expect(milestone(made,[],"landed",true)).toBeNull();
-  expect(milestone(made,[],"missed",false)).toBeNull();
-  expect(milestone({...made,outcome:null},[],"landed",false)).toBeNull();
+  const made = { ...local, sessionId: mintSessionId("s"), outcome: "landed" as const };
+  const older = { ...made, localId: mintLocalId("earlier"), capturedAt: "2026-01-01T00:00:00Z" };
+  expect(milestone(made, [made], "landed", false)).toContain("First recorded make");
+  expect(milestone(made, [older], "landed", false)).toBeNull();
+  expect(milestone(made, [{ ...older, ownerUserId: mintUserId("other") }], "landed", false)).toBeTruthy();
+  expect(milestone(made, [], "landed", true)).toBeNull();
+  expect(milestone(made, [], "missed", false)).toBeNull();
+  expect(milestone({ ...made, outcome: null }, [], "landed", false)).toBeNull();
 });

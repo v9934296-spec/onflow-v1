@@ -20,8 +20,12 @@ export function FilmActions() {
       {actions.map(([href, icon, label]) => {
         if (href === path || (href === "/" && filming) || (href === "/flow" && !filming)) return null;
         return (
-          <IconAction key={href} icon={icon} label={label}
-            onPress={() => href === "/" ? router.dismissTo("/") : router.navigate(href)} />
+          <IconAction
+            key={href}
+            icon={icon}
+            label={label}
+            onPress={() => (href === "/" ? router.dismissTo("/") : router.navigate(href))}
+          />
         );
       })}
     </View>

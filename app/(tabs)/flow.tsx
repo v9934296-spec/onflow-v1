@@ -15,7 +15,8 @@ import {
   trickTallies,
 } from "@/domain/attempts";
 import { useAuthStore } from "@/store/authStore";
-import { listRecoverable } from "@/store/outbox";
+import { useOwnedRows } from "@/store/useOwnedRows";
+import { isTerminal } from "@/domain/outbox";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
 import { closeSession, startFreeSkateSession } from "@/store/sessionActions";
 import { useSessionStore } from "@/store/sessionStore";
@@ -58,7 +59,7 @@ export default function SessionScreen() {
   const retryDead = useSessionAttemptsStore((s) => s.retryDead);
   const dismissDead = useSessionAttemptsStore((s) => s.dismissDead);
   const sessionEndPending = useSessionStore((s) => s.pendingEnds.length);
-  const [processing, setProcessing] = useState(0);
+  const clips = useOwnedRows();
   const [endOpen, setEndOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);
@@ -66,16 +67,12 @@ export default function SessionScreen() {
   const offline = useOffline();
 
   const sessionId = session?.id ?? null;
+  const processing = clips.filter(row => row.sessionId === sessionId && !isTerminal(row)).length;
 
   useFocusEffect(
     useCallback(() => {
       if (!userId) return;
       void loadAttempts(userId, sessionId);
-      void listRecoverable(userId).then((rows) => {
-        setProcessing(
-          rows.filter((row) => row.sessionId === sessionId && row.state !== "failed_retryable").length,
-        );
-      });
     }, [userId, sessionId, loadAttempts]),
   );
 
@@ -154,7 +151,7 @@ export default function SessionScreen() {
         title="BATTLE MODE"
         meta={[
           "● Open",
-          processing > 0 ? `${processing} ${processing === 1 ? "clip" : "clips"} processing` : null,
+          processing > 0 ? `${processing} ${processing === 1 ? "clip" : "clips"} pending` : null,
         ]}
         right={<SessionClock startedAt={session.startedAt} />}
       />

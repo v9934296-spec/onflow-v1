@@ -49,12 +49,12 @@ export const clipResultSchema = z
     processing_notes: z.array(z.string()).optional(),
     primary_issue_label: nullableString,
     best_cue: nullableString,
-    primary_issue_key: nullableString,
+    primary_issue_key: nullableString.catch(null),
     skate_clip_review: z.object({
       actionable_cues: z.array(z.object({
         cue: z.string(), why_it_matters: z.string(), drill: nullableString,
       })).optional(),
-    }).nullish(),
+    }).nullish().catch(null),
     quality_signals: qualitySignalsSchema.optional(),
     video_playback_url: nullableString,
     thumbnail_url: nullableString,
