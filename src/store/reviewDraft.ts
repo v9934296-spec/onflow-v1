@@ -2,7 +2,7 @@ import { mintUserId } from "../domain/mappers/ids";
 import type { ReviewParams } from "../domain/media";
 import type { OutboxRow, SelectedTrick, SkateSession } from "../domain/models";
 import { mimeFromUri } from "../domain/tricks";
-import { getDraft, newLocalId, removeOwnedCopy, upsertOutbox } from "./outbox";
+import { clearFinishedCopy, getDraft, newLocalId, removeOwnedCopy, upsertOutbox } from "./outbox";
 import { persistOwnedClip } from "./ownedMedia";
 import { useAuthStore } from "./authStore";
 
@@ -31,6 +31,7 @@ export async function stageReview(owner: string, take: ReviewParams, session: Sk
 
 export async function discardDraft(row: OutboxRow) {
   if (row !== getDraft(row.localId, useAuthStore.getState().userId)) return;
-  await upsertOutbox({ ...row, state: "cancelled" });
-  await removeOwnedCopy(row).catch(() => undefined);
+  const cancelled = { ...row, state: "cancelled" as const, completedAt: Date.now() };
+  await upsertOutbox(cancelled);
+  await clearFinishedCopy(cancelled, () => useAuthStore.getState().userId === row.ownerUserId).catch(() => undefined);
 }

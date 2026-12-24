@@ -28,6 +28,7 @@ export const kvKeys = {
  * returns.
  */
 export const kvUserKeys = {
+  videoRetention: (userId: string) => `onflow.videoRetention.v1.${userId}`,
   recentTrickIds: (userId: string) => `onflow.recentTrickIds.v2.${userId}`,
   trickUsage: (userId: string) => `onflow.trickUsage.v2.${userId}`,
   skaterProfile: (userId: string) => `onflow.skaterProfile.v1.${userId}`,

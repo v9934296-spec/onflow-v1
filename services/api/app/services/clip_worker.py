@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from app.services.canvas import retention_allowed, verify_frame
+from app.services.canvas import discard_conflicting_signal, retention_allowed, verify_frame
 import os
 import time
 from datetime import datetime, timezone
@@ -791,6 +791,7 @@ async def run_clip_job(
                 review_model=review_model,
             )
             try:
+                discard_conflicting_signal(result, gemini.frame_observation)
                 frame = await asyncio.to_thread(verify_frame, file_path, result, gemini.frame_observation)
                 if frame:
                     result["frame_observation"] = frame

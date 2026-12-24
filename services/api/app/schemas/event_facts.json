@@ -1,0 +1,11 @@
+{
+  "catch_air": "The feet catch the board in the air.",
+  "catch_ground": "The feet catch the board at wheel contact.",
+  "feet_bolts": "Both feet are over the bolts at touchdown.",
+  "feet_center": "Both feet are between the trucks at touchdown.",
+  "shoulders_parallel": "The shoulders are parallel to the deck at pop.",
+  "shoulders_open": "The shoulders open at pop.",
+  "both_on": "Both feet are on the deck at first contact.",
+  "front_off": "The front foot steps off the deck at first contact.",
+  "back_off": "The back foot steps off the deck at first contact."
+}

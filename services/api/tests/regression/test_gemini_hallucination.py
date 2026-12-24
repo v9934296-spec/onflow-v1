@@ -37,6 +37,7 @@ import pytest
 
 from app.core.config import get_settings
 from app.core.tiers import normalize_tier, resolve_gemini_model_for_tier
+from app.schemas.canvas import EVENTS, Observation, supports_event
 from app.schemas.gemini_analysis import GeminiClipAnalysis
 from app.services.gemini_clip_analyzer import analyze_clip_with_gemini
 from app.services.gemini_prompt import ClipAnalysisMetadata
@@ -63,7 +64,7 @@ def _load_registry() -> list[dict[str, Any]]:
 def _load_clip_bytes(filename: str) -> bytes:
     path = FIXTURES_DIR / "clips" / filename
     if not path.is_file():
-        pytest.skip(f"Fixture clip missing: {filename} (add under fixtures/clips/)")
+        pytest.fail(f"Fixture clip missing: {filename}")
     return path.read_bytes()
 
 
@@ -123,7 +124,7 @@ async def analyze_clip(clip_bytes: bytes, metadata: dict[str, Any], *, fixture_i
     """Run primary + enrichment on a clip file (bytes), matching production."""
     settings = get_settings()
     if not (settings.gemini_api_key or "").strip():
-        pytest.skip("ONFLOW_GEMINI_API_KEY (or GEMINI_API_KEY) not set")
+        pytest.fail("ONFLOW_GEMINI_API_KEY not set")
 
     suffix = ".mp4"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
@@ -194,6 +195,17 @@ def _assert_contract(
 ) -> None:
     ctx = f"[{fixture_id} run={run}]"
     blob_all = _serialize_result(result).lower()
+
+    expected_frame = contract["expected_frame"]
+    event = result.primary.frame_observation
+    if expected_frame is None:
+        assert event is None, f"{ctx} Expected abstention, got {event}"
+    else:
+        label = Observation.model_validate(expected_frame)
+        assert event and event.event == label.event and event.view == label.view, f"{ctx} Wrong event or view"
+        assert abs(event.at_ms - label.at_ms) < 50, f"{ctx} Wrong event time"
+        signals = [s for s in result.primary.quality_signals if s.name == EVENTS[label.event]]
+        assert len(signals) == 1 and supports_event(label.event, signals[0].evidence), f"{ctx} Disputed evidence"
 
     if "landed_must_be" in contract:
         expected = contract["landed_must_be"]
@@ -284,10 +296,6 @@ pytestmark = [
         not REGRESSION_ENABLED,
         reason="Set GEMINI_REGRESSION_ENABLED=1 to run (costs Gemini tokens).",
     ),
-    pytest.mark.skipif(
-        REGRESSION_ENABLED and len(_REGISTRY) == 0,
-        reason="No fixtures in tests/regression/fixtures/registry.json — add entries and clip files.",
-    ),
 ]
 
 
@@ -319,6 +327,8 @@ async def test_output_consistency(fixture: dict[str, Any] | None) -> None:
     a = await analyze_clip(clip_bytes, metadata, fixture_id=fid)
     b = await analyze_clip(clip_bytes, metadata, fixture_id=fid)
 
+    _assert_contract(a, fixture["contract"], fid, 0)
+    _assert_contract(b, fixture["contract"], fid, 1)
     assert a.landed == b.landed, (
         f"[{fid}] landed flipped between runs: {a.landed} -> {b.landed}. "
         f"Slot-machine failure mode."

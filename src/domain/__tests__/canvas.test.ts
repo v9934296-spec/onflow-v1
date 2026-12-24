@@ -1,3 +1,4 @@
+import facts from "../../../services/api/app/schemas/event_facts.json";
 import { describe, expect, it } from "vitest";
 import { battleRows, breakthrough, compare, evidenceFor, readEvidence, safeInstrument, type Frame } from "../canvas";
 import { mintLocalId, mintSessionId, mintTrickId, mintUserId } from "../mappers/ids";
@@ -7,13 +8,6 @@ import type { OutboxRow } from "../models";
 const sessionId = mintSessionId("battle-1");
 const trick = { trickId: mintTrickId("flip"), stance: "Regular", canonicalName: "Kickflip", direction: null };
 const frame: Frame = { event: "front_off", at_ms: 600, source: "a".repeat(64), view: "side_left", width: 720, height: 1280 };
-const facts = {
-  both_on: "Both feet are on the deck at landing.", front_off: "The front foot steps off the deck at landing.",
-  back_off: "The back foot steps off the board.", shoulders_open: "The shoulders open at pop.",
-  shoulders_parallel: "The shoulders are parallel to the deck at pop.", catch_air: "The feet catch the board in the air.",
-  catch_ground: "The feet catch the board on the ground.", feet_center: "Both feet land between the trucks.",
-  feet_bolts: "Both feet are over the bolts.",
-};
 function clip(index: number, event: Frame["event"], overrides: Partial<Frame> = {}): OutboxRow {
   const analysis = mapClipJob({
     status: "completed", job_id: "server-" + index,
@@ -58,7 +52,10 @@ describe("constrained instruments", () => {
     { kind: "WebView" },
   ])("fails closed for invalid $kind", (props) => expect(safeInstrument(props).kind).toBe("EvidenceRecovery"));
   it.each([
-    ["catch_air", "timing", "PhaseTimeline"], ["feet_center", "board_control", "GripTapeMap"],
+    ["catch_air", "timing", "PhaseTimeline"], ["catch_ground", "timing", "PhaseTimeline"],
+    ["feet_center", "board_control", "GripTapeMap"], ["feet_bolts", "board_control", "GripTapeMap"],
+    ["both_on", "landing_control", "StepOffAnalysis"], ["back_off", "landing_control", "StepOffAnalysis"],
+    ["shoulders_parallel", "body_alignment", "AxisFrameLock"],
     ["shoulders_open", "body_alignment", "AxisFrameLock"], ["front_off", "landing_control", "StepOffAnalysis"],
   ] as const)("selects %s only for its own supported target", (event, name, kind) => {
     const analysis = clip(1, event).analysis!;
@@ -66,6 +63,12 @@ describe("constrained instruments", () => {
     const called = name === "body_alignment" ? { ...trick, canonicalName: "Ollie" } : trick;
     expect(readEvidence(supported, 6, called).instrument.kind).toBe(kind);
     expect(readEvidence({ ...supported, mechanics: [] }, 6, called).cue).toBeNull();
+    const dimension = supported.mechanics[0]!;
+    expect(readEvidence({ ...supported, mechanics: [dimension, {...dimension, evidence: "unclear"}] },
+      6, called).tier).toBe("unusable");
+    for (const other of Object.values(facts).filter((fact) => fact !== facts[event])) {
+      expect(readEvidence({ ...supported, mechanics: [{...dimension, evidence: other}] }, 6, called).cue).toBeNull();
+    }
   });
   it("withholds conflicting diagnoses and admits only independent limited observations", () => {
     const result = earlier.analysis!;
@@ -95,11 +98,43 @@ describe("constrained instruments", () => {
   });
 });
 
+function proof(a: OutboxRow, b: OutboxRow) {
+  const candidate = compare(a, b).pair;
+  if (!candidate) throw new Error("Expected two comparable clips");
+  return { key: candidate.key, previousSeconds: candidate.a.at_ms / 1000,
+    currentSeconds: candidate.b.at_ms / 1000, bothRendered: true, phaseConfirmed: true };
+}
+
+function aligned(a: OutboxRow, b: OutboxRow) {
+  return compare(a, b, proof(a, b));
+}
+
 describe("earned progression", () => {
+  it.each(["Both feet aren't on the board at first contact.", "Both feet are on the deck during setup.",
+    "Both feet aren’t on the deck at first contact.", "Both feet are on the deck at first contact. Except the back foot.",
+    "Both feet are on the deck before first contact."])("refuses contradictory evidence %s", (evidence) => {
+    const bad = { ...latest, analysis: { ...latest.analysis!, mechanics: [{ ...latest.analysis!.mechanics[0]!, evidence }] } };
+    expect(evidenceFor(bad)).toMatchObject({ tier: "unusable", cue: null });
+    const shift = compare(earlier, bad, proof(earlier, latest));
+    expect(shift.pair).toBeNull();
+    expect(breakthrough(bad, shift)).toBeNull();
+  });
+  it("cannot award a change before both renders, correct seeks and per-pair confirmation", () => {
+    const valid = proof(earlier, latest);
+    for (const check of [undefined, null, { ...valid, bothRendered: false }, { ...valid, phaseConfirmed: false },
+      { ...valid, previousSeconds: 0 }, { ...valid, currentSeconds: 0.8 }, { ...valid, key: "other" }]) {
+      const result = compare(earlier, latest, check);
+      expect(result.verified).toBe(false);
+      expect(result).not.toHaveProperty("delta");
+      expect(breakthrough(latest, result)).toBeNull();
+    }
+    expect(compare(earlier, clip(2, "both_on", { at_ms: 601 }), valid).verified).toBe(false);
+    expect(compare({ ...earlier, mediaRemoved: true }, latest, valid).pair).toBeNull();
+  });
   it("compares a matching visible change in either direction, including no change", () => {
-    expect(compare(earlier, latest)).toMatchObject({ verified: true, delta: "improved" });
-    expect(compare(earlier, clip(2, "front_off"))).toMatchObject({ delta: "unchanged" });
-    expect(compare(clip(1, "both_on"), clip(2, "front_off"))).toMatchObject({ delta: "worsened" });
+    expect(aligned(earlier, latest)).toMatchObject({ verified: true, delta: "improved" });
+    expect(aligned(earlier, clip(2, "front_off"))).toMatchObject({ delta: "unchanged" });
+    expect(aligned(clip(1, "both_on"), clip(2, "front_off"))).toMatchObject({ delta: "worsened" });
     expect(compare(earlier, clip(2, "back_off")).verified).toBe(false);
   });
   it("rejects incompatible, stale, duplicate, missing, or pending comparisons", () => {
@@ -110,7 +145,7 @@ describe("earned progression", () => {
       { ...earlier, state: "pending" as const }, { ...earlier, sealedUntil: 1 },
       { ...earlier, trick: { ...trick, stance: "Switch" } }, { ...earlier, trick: { ...trick, direction: "Frontside" } },
       { ...earlier, trick: { ...trick, trickId: mintTrickId("other") } }]) {
-      expect(compare(wrong, latest).verified).toBe(false);
+      expect(compare(wrong, latest).pair).toBeNull();
     }
   });
   it("requires an actual baseline or confirmed skater receipt, never the engine landing", () => {
@@ -118,11 +153,11 @@ describe("earned progression", () => {
     expect(breakthrough(latest, solo)).toBeNull();
     expect(breakthrough({ ...latest, outcome: "landed" }, solo)).toBeNull();
     expect(breakthrough({ ...latest, outcome: "landed", outcomeConfirmed: true }, solo)).toMatchObject({ proof: { kind: "skater" } });
-    expect(breakthrough(latest, compare(earlier, latest))).toMatchObject({ proof: { kind: "shift", priorId: earlier.localId } });
+    expect(breakthrough(latest, aligned(earlier, latest))).toMatchObject({ proof: { kind: "shift", priorId: earlier.localId } });
   });
   it("cannot substitute another take for a pinned baseline or reuse a stale breakthrough", () => {
     const changed = { ...latest, baselineId: mintLocalId("different") };
-    const shift = compare(earlier, latest);
+    const shift = aligned(earlier, latest);
     expect(compare(earlier, changed).verified).toBe(false);
     expect(compare(earlier, { ...latest, baselineId: null }).verified).toBe(false);
     expect(breakthrough(changed, shift)).toBeNull();

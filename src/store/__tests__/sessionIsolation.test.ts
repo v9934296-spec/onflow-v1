@@ -146,3 +146,14 @@ it("does not replace an active battle with a delayed creation response", async (
   expect(useSessionStore.getState().session).toEqual(alphaSession);
   create.mockRestore();
 });
+
+it("starts a first offline battle without waiting for the network", async () => {
+  const api = await import("../../api/endpoints");
+  const { startFreeSkateSession } = await import("../sessionActions");
+  const { pendingStarts } = await import("../sessionStarts");
+  const create = vi.spyOn(api, "createSession");
+  const res = await startFreeSkateSession(true);
+  expect(create).not.toHaveBeenCalled();
+  expect(res.ok && pendingStarts("alpha").some((s) => s.id === res.data.id)).toBe(true);
+  create.mockRestore();
+});

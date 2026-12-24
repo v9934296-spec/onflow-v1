@@ -1,0 +1,620 @@
+{
+  "version": "350778a1aae1b0ea",
+  "tricks": [
+    {
+      "id": "heelflip",
+      "name": "Heelflip",
+      "category": "flip",
+      "aliases": [
+        "heel flip",
+        "heel-flip",
+        "hflip"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "hospital flip",
+      "name": "Hospital flip",
+      "category": "flip",
+      "aliases": [],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "kickflip",
+      "name": "Kickflip",
+      "category": "flip",
+      "aliases": [
+        "kflip",
+        "kick flip",
+        "kick-flip"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "pressureflip",
+      "name": "Pressureflip",
+      "category": "flip",
+      "aliases": [
+        "pressure flip",
+        "pressure-flip",
+        "p flip"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "varial heelflip",
+      "name": "Varial heelflip",
+      "category": "flip",
+      "aliases": [
+        "varial heel"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "varial kickflip",
+      "name": "Varial kickflip",
+      "category": "flip",
+      "aliases": [
+        "varial kick",
+        "varial kflip",
+        "varial flip"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "360 hardflip",
+      "name": "360 hardflip",
+      "category": "flip",
+      "aliases": [],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "big heelflip",
+      "name": "Big heelflip",
+      "category": "flip",
+      "aliases": [],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "bigflip",
+      "name": "Bigflip",
+      "category": "flip",
+      "aliases": [
+        "big flip"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "dolphin flip",
+      "name": "Dolphin flip",
+      "category": "flip",
+      "aliases": [
+        "forward flip",
+        "murder flip"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "double heelflip",
+      "name": "Double heelflip",
+      "category": "flip",
+      "aliases": [
+        "double heel"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "double kickflip",
+      "name": "Double kickflip",
+      "category": "flip",
+      "aliases": [
+        "double kick",
+        "double kflip"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "gazelle flip",
+      "name": "Gazelle flip",
+      "category": "flip",
+      "aliases": [],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "hardflip",
+      "name": "Hardflip",
+      "category": "flip",
+      "aliases": [
+        "hard flip"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "impossible",
+      "name": "Impossible",
+      "category": "flip",
+      "aliases": [
+        "impossible flip"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "inward heelflip",
+      "name": "Inward heelflip",
+      "category": "flip",
+      "aliases": [
+        "inward heel"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "laser flip",
+      "name": "Laser flip",
+      "category": "flip",
+      "aliases": [
+        "laser"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "late flip",
+      "name": "Late flip",
+      "category": "flip",
+      "aliases": [],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "tre flip",
+      "name": "Tre flip",
+      "category": "flip",
+      "aliases": [
+        "tre",
+        "360 flip",
+        "360 kickflip",
+        "3 flip"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "boneless",
+      "name": "Boneless",
+      "category": "fundamentals",
+      "aliases": [
+        "boneless one"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "front shuvit",
+      "name": "Front shuvit",
+      "category": "fundamentals",
+      "aliases": [
+        "front shuv",
+        "front shuv-it",
+        "fs shuv",
+        "frontside shuvit",
+        "frontshuvit"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "no comply",
+      "name": "No comply",
+      "category": "fundamentals",
+      "aliases": [
+        "no-comply",
+        "nocomply"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "ollie",
+      "name": "Ollie",
+      "category": "fundamentals",
+      "aliases": [
+        "olly",
+        "ollie"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "pop shuvit",
+      "name": "Pop shuvit",
+      "category": "fundamentals",
+      "aliases": [
+        "pop shuv",
+        "pop shuv-it",
+        "pop shuvit",
+        "pop shuv it"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "powerslide",
+      "name": "Powerslide",
+      "category": "fundamentals",
+      "aliases": [
+        "power slide"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "shuvit",
+      "name": "Shuvit",
+      "category": "fundamentals",
+      "aliases": [
+        "shuv",
+        "shuv-it",
+        "shuv it"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "360 shuvit",
+      "name": "360 shuvit",
+      "category": "fundamentals",
+      "aliases": [
+        "360 shuv",
+        "3 shuv",
+        "tre shuv"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "5-0",
+      "name": "5-0",
+      "category": "grind",
+      "aliases": [
+        "five-o",
+        "five o"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "50-50",
+      "name": "50-50",
+      "category": "grind",
+      "aliases": [
+        "fifty fifty",
+        "5050"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "crooked grind",
+      "name": "Crooked grind",
+      "category": "grind",
+      "aliases": [
+        "crook",
+        "crooks"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "feeble grind",
+      "name": "Feeble grind",
+      "category": "grind",
+      "aliases": [
+        "feeble"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "nosegrind",
+      "name": "Nosegrind",
+      "category": "grind",
+      "aliases": [
+        "nose grind"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "salad grind",
+      "name": "Salad grind",
+      "category": "grind",
+      "aliases": [
+        "salad"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "smith grind",
+      "name": "Smith grind",
+      "category": "grind",
+      "aliases": [
+        "smith"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "willy grind",
+      "name": "Willy grind",
+      "category": "grind",
+      "aliases": [
+        "willy"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "hurricane",
+      "name": "Hurricane",
+      "category": "grind",
+      "aliases": [],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "overcrook",
+      "name": "Overcrook",
+      "category": "grind",
+      "aliases": [
+        "over crook"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "manual",
+      "name": "Manual",
+      "category": "manual",
+      "aliases": [
+        "manny"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "manual shuvit out",
+      "name": "Manual shuvit out",
+      "category": "manual",
+      "aliases": [],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "nose manual",
+      "name": "Nose manual",
+      "category": "manual",
+      "aliases": [
+        "nose manny"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "one-footed manual",
+      "name": "One-footed manual",
+      "category": "manual",
+      "aliases": [],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "manual kickflip out",
+      "name": "Manual kickflip out",
+      "category": "manual",
+      "aliases": [],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "180",
+      "name": "180",
+      "category": "rotation",
+      "aliases": [
+        "ollie 180",
+        "one eighty",
+        "frontside180",
+        "frontside 180",
+        "fs 180",
+        "backside180",
+        "backside 180",
+        "bs 180"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "sex change",
+      "name": "Sex change",
+      "category": "rotation",
+      "aliases": [
+        "body varial"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "bigspin",
+      "name": "Bigspin",
+      "category": "rotation",
+      "aliases": [
+        "big spin"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "heelflip body varial",
+      "name": "Heelflip body varial",
+      "category": "rotation",
+      "aliases": [],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "360",
+      "name": "360",
+      "category": "rotation",
+      "aliases": [
+        "three sixty",
+        "ollie 360"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "ghetto bird",
+      "name": "Ghetto bird",
+      "category": "rotation",
+      "aliases": [],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "boardslide",
+      "name": "Boardslide",
+      "category": "slide",
+      "aliases": [
+        "board slide",
+        "bs slide"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "lipslide",
+      "name": "Lipslide",
+      "category": "slide",
+      "aliases": [
+        "lip slide"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "noseslide",
+      "name": "Noseslide",
+      "category": "slide",
+      "aliases": [
+        "nose slide"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "tailslide",
+      "name": "Tailslide",
+      "category": "slide",
+      "aliases": [
+        "tail slide"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "bluntslide",
+      "name": "Bluntslide",
+      "category": "slide",
+      "aliases": [
+        "blunt slide"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "darkslide",
+      "name": "Darkslide",
+      "category": "slide",
+      "aliases": [
+        "dark slide"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "nosebluntslide",
+      "name": "Nosebluntslide",
+      "category": "slide",
+      "aliases": [
+        "noseblunt",
+        "nose blunt slide"
+      ],
+      "difficulty_tier": 3,
+      "rotation": null
+    },
+    {
+      "id": "axle stall",
+      "name": "Axle stall",
+      "category": "transition",
+      "aliases": [
+        "axle"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "rock and roll",
+      "name": "Rock and roll",
+      "category": "transition",
+      "aliases": [
+        "rock n roll"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "rock to fakie",
+      "name": "Rock to fakie",
+      "category": "transition",
+      "aliases": [
+        "rock fakie"
+      ],
+      "difficulty_tier": 1,
+      "rotation": null
+    },
+    {
+      "id": "blunt to fakie",
+      "name": "Blunt to fakie",
+      "category": "transition",
+      "aliases": [
+        "blunt fakie"
+      ],
+      "difficulty_tier": 2,
+      "rotation": null
+    },
+    {
+      "id": "disaster",
+      "name": "Disaster",
+      "category": "transition",
+      "aliases": [],
+      "difficulty_tier": 2,
+      "rotation": null
+    }
+  ]
+}

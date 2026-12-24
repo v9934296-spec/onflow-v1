@@ -21,7 +21,7 @@ export function selectCatalogTrick(
 
 const starts = new Map<string, ReturnType<typeof createSession>>();
 
-export async function startFreeSkateSession() {
+export async function startFreeSkateSession(offline = false) {
   const owner = useAuthStore.getState().userId;
   if (!owner) return fail({ kind: "unauthorized" });
   const active = useSessionStore.getState().session;
@@ -32,6 +32,11 @@ export async function startFreeSkateSession() {
     id: mintSessionId(globalThis.crypto?.randomUUID?.() ?? globalThis.expo.uuidv4()),
     startedAt: new Date().toISOString(), endedAt: null, spotLabel: null, focusTrick: null,
   };
+  if (offline) {
+    queueStart(owner, local);
+    useSessionStore.getState().setSession(local);
+    return ok(local);
+  }
   const request = createSession(local).then((created) => {
     if (useAuthStore.getState().userId !== owner || useSessionStore.getState().session !== active)
       return fail({ kind: "cancelled" });
