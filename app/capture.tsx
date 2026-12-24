@@ -165,6 +165,10 @@ function Film() {
     }
     const metadata = await inspectVideo(uri);
     if (!active.current || useAuthStore.getState().userId !== owner) return;
+    if (mediaKind === "recorded" && discardRecording.current) {
+      await FileSystem.deleteAsync(uri, { idempotent: true });
+      return;
+    }
     if (!metadata) return setError("clip_unreadable");
     if (metadata.duration > compressionContract.maxDurationSeconds) return setError("clip_too_long");
     const take = { uri, durationSeconds: metadata.duration, sizeBytes, mediaKind, capturedAt, trick, session };

@@ -51,6 +51,12 @@ import { color, space, textStyle } from "@/ui/tokens";
  */
 export default function ResultScreen() {
   const { clipId, localId } = useLocalSearchParams<{ clipId: string; localId?: string }>();
+  const owner = useAuthStore(s => s.userId);
+  return owner ? <OwnedScreen key={JSON.stringify([owner, localId, clipId])} /> : null;
+}
+
+function OwnedScreen() {
+  const { clipId, localId } = useLocalSearchParams<{ clipId: string; localId?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const currentUserId = useAuthStore((s) => s.userId);
@@ -60,7 +66,7 @@ export default function ResultScreen() {
   const confirmed = useSessionAttemptsStore((s) => s.confirmed);
   const pending = useSessionAttemptsStore((s) => s.pending);
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(() =>
-    completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId])),
+    completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]), clipId),
   );
   const [phase, setPhase] = useState<ResultLoadPhase>(analysis ? "ready" : "loading");
   const [errorKind, setErrorKind] = useState<CatalogErrorKind | null>(null);
@@ -115,7 +121,7 @@ export default function ResultScreen() {
   }, [row?.localUri, playbackKey]);
 
   useEffect(() => {
-    const hit = completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]));
+    const hit = completedResult(queryClient.getQueryData<AnalysisResult>(["result", currentUserId, clipId]), clipId);
     if (hit) {
       setAnalysis(hit);
       setPhase("ready");
@@ -439,6 +445,6 @@ export default function ResultScreen() {
   }
 
   async function go(to: "/capture" | "/trick" | "/history"): Promise<void> {
-    if (await save()) router.replace(to);
+    if (await save() && useAuthStore.getState().userId === currentUserId) router.replace(to);
   }
 }

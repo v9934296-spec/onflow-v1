@@ -58,7 +58,7 @@ npm run typecheck and npx vitest run on experience, authStore, skaterProfile and
 
 ## FILM
 
-Commit FILM@pending. Inspected the changed files and store/{inspectVideo,prepareVideo,reviewDraft,ownedMedia}, app/trick.tsx and domain/compression.
+Commit `f3c3ebb`. Inspected the changed files and store/{inspectVideo,prepareVideo,reviewDraft,ownedMedia}, app/trick.tsx and domain/compression.
 
 Changed app/capture.tsx, app/review.tsx, src/domain/media.ts, src/store/enqueueClip.ts.
 
@@ -73,3 +73,21 @@ npm run typecheck and npx vitest run on media, tricks, reviewDraft, prepareVideo
 | OF-FILM-005 Last valid coaching cue | OF-FILM-004. | DEFERRED | Await evidence selector in Battle integration. |
 | OF-FILM-006 Real preflight integration | OF-FILM-002 and OF-FILM-003. | IMPLEMENTED | Actual decode, track dimensions, duration and file size. No inferred board visibility. |
 | OF-FILM-007 Capture verification | Phase sequence | IMPLEMENTED | Automated checks passed. No native camera or library available. |
+
+## ATT
+
+Commit ATT@pending. Inspected the changed files and store/{outbox,upload,kv,enqueueClip,attempts}, api/endpoints, UploadProgress.
+
+Changed app/analyzing.tsx, app/capture.tsx, app/result.tsx, src/domain/__tests__/resultLoad.test.ts, src/domain/resultLoad.ts, src/store/__tests__/captureContext.test.ts.
+
+npm run typecheck and npx vitest run on resultLoad, captureContext, upload, ownedMedia, outboxStore, durableStorage, sessionIsolation passed (52).
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-ATT-001 Attempt lifecycle audit | OF-FILM-007. | VERIFIED | Review draft → Documents copy → SQLite pending → presigning/uploading → uploaded/requesting_analysis → analyzing → ready, failed_retryable, failed_permanent or cancelled. |
+| OF-ATT-002 Stable attempt context | Phase sequence | VERIFIED | Tested pinned context on restored row. |
+| OF-ATT-003 Durable local preservation | Phase sequence | IMPLEMENTED | Verified rehydration in tests. Device file restoration pending. |
+| OF-ATT-004 Processing state presentation | Phase sequence | IMPLEMENTED | Retain byte progress, separate queue, offline and failure states. |
+| OF-ATT-005 Stale-response protection | Phase sequence | IMPLEMENTED | Scope polling to focused route, key result by account and IDs, reject mismatched receipts. |
+| OF-ATT-006 Retry and idempotency verification | Phase sequence | VERIFIED | Existing in-flight guard, retry paths and stable IDs under unit tests. No live billing check. |
+| OF-ATT-007 Attempt lifecycle verification | Phase sequence | IMPLEMENTED | Automated coverage only. OS interruption and restart pending. |

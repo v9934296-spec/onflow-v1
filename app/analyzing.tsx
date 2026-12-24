@@ -1,7 +1,7 @@
 import { cancelOutbox } from "@/store/outbox";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, AppState, BackHandler, Text } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { color, space, textStyle } from "@/ui/tokens";
 import { Button } from "@/ui/components/Button";
 import { StageList } from "@/ui/components/StageList";
@@ -23,6 +23,12 @@ import { asErrorKind, type ErrorKind } from "@/ui/copy/errors";
 
 export default function AnalyzingScreen() {
   const { localId } = useLocalSearchParams<{ localId: string }>();
+  const owner = useAuthStore(s => s.userId);
+  return owner ? <OwnedScreen key={JSON.stringify([owner, localId])} /> : null;
+}
+
+function OwnedScreen() {
+  const { localId } = useLocalSearchParams<{ localId: string }>();
   const router = useRouter();
   const userId = useAuthStore((s) => s.userId);
   const isPro = useBillingStore((s) => s.isPro);
@@ -42,7 +48,7 @@ export default function AnalyzingScreen() {
     return () => clearTimeout(t);
   }, [retryNonce]);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (!localId || !userId) { setMissing(true); return; }
     setMissing(false);
     setPaused(false);
@@ -89,7 +95,7 @@ export default function AnalyzingScreen() {
         if (cancelled || useAuthStore.getState().userId !== userId) return;
         if (!settled) { setMissing(true); return; }
         setRow(settled);
-        if (polled.ok) {
+        if (polled.ok && polled.data.clipId === current.clipId && settled.state !== "cancelled") {
           setJob(polled.data);
           if (polled.data.status === "completed" && settled.state === "ready") {
             queryClient.setQueryData(["result", userId, current.clipId], polled.data);
@@ -98,7 +104,7 @@ export default function AnalyzingScreen() {
       }
 
       const latest = await getOutbox(localId);
-      if (cancelled) return;
+      if (cancelled || useAuthStore.getState().userId !== userId) return;
       if (latest) setRow(latest);
       if (latest?.state === "ready" && latest.clipId) {
         router.replace(`/result?clipId=${latest.clipId}&localId=${localId}`);
@@ -126,15 +132,15 @@ export default function AnalyzingScreen() {
       if (timer) clearTimeout(timer);
       app.remove();
     };
-  }, [localId, router, retryNonce, userId, offline]);
+  }, [localId, router, retryNonce, userId, offline]));
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       router.replace("/capture");
       return true;
     });
     return () => sub.remove();
-  }, [router]);
+  }, [router]));
 
   const phase = analyzingPhase(row?.state ?? "pending", job?.status ?? null);
   const transfer = useTransfers((s) => localId ? s[localId] : undefined);
@@ -253,7 +259,7 @@ export default function AnalyzingScreen() {
         {phase === "UPLOADING" ? <UploadProgress fraction={fraction} /> : null}
         {phase !== "UPLOADING" ? (
           <Text style={{ ...textStyle.body, color: color.textSecondary }}>
-            {slow
+            {offline ? "Saved on this phone. Retry when connected." : slow
               ? "Still reviewing. You can keep filming — this'll be in your History when it's done."
               : "Reviewing the clip you called. This is not trick detection."}
           </Text>

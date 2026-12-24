@@ -18,8 +18,8 @@ export interface ResultLoadView {
 }
 
 /** Only a completed job is a result. Pending cache is a miss, not a read. */
-export function completedResult(cached: AnalysisResult | null | undefined): AnalysisResult | null {
-  if (cached?.status === "completed") return cached;
+export function completedResult(cached: AnalysisResult | null | undefined, expectedId?: string): AnalysisResult | null {
+  if (cached?.status === "completed" && (expectedId === undefined || cached.clipId === expectedId)) return cached;
   return null;
 }
 
@@ -58,6 +58,9 @@ export function interpretResultLoad(input: {
   }
 
   const job = input.poll.data;
+  if (job.clipId !== input.clipId) {
+    return { phase: "failed", analysis: null, errorKind: "contract_error", keepPolling: false };
+  }
   if (job.status === "completed") {
     return { phase: "ready", analysis: job, errorKind: null, keepPolling: false };
   }
