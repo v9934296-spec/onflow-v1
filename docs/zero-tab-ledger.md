@@ -84,7 +84,7 @@ npm run typecheck and npx vitest run on resultLoad, captureContext, upload, owne
 
 | Task | Depends on | Status | Work and limitations |
 |---|---|---|---|
-| OF-ATT-001 Attempt lifecycle audit | OF-FILM-007. | VERIFIED | Review draft → Documents copy → SQLite pending → presigning/uploading → uploaded/requesting_analysis → analyzing → ready, failed_retryable, failed_permanent or cancelled. |
+| OF-ATT-001 Attempt lifecycle audit | OF-FILM-007. | VERIFIED | Documents copy → unapproved review row → explicit approval → pending upload → analysis → ready, failure or cancellation. No upload before approval. |
 | OF-ATT-002 Stable attempt context | Phase sequence | VERIFIED | Tested pinned context on restored row. |
 | OF-ATT-003 Durable local preservation | Phase sequence | IMPLEMENTED | Verified rehydration in tests. Device file restoration pending. |
 | OF-ATT-004 Processing state presentation | Phase sequence | IMPLEMENTED | Retain byte progress, separate queue, offline and failure states. |
@@ -102,10 +102,10 @@ npm run typecheck and npx vitest run on coaching, experience, resultLoad and tru
 
 | Task | Depends on | Status | Work and limitations |
 |---|---|---|---|
-| OF-COACH-001 Analysis contract inspection | OF-ATT-007. | VERIFIED | Mapped actionable_cues and primary_issue_key. No verified timestamps or landmarks. |
+| OF-COACH-001 Analysis contract inspection | OF-ATT-007. | VERIFIED | Optional frame_observation now available from the integrated main contract. Timing and source checks do not certify the observed event. |
 | OF-COACH-002 Evidence capability model | Phase sequence | VERIFIED | Readable, moving, usable or limited clip and explicit mechanics evidence required. |
 | OF-COACH-003 Coaching claim validation | Phase sequence | IMPLEMENTED | Withhold independent diagnoses. Target, cue, rationale and wording checks are conservative heuristics, not semantic verification. |
-| OF-COACH-004 Frame of Truth | Phase sequence | IMPLEMENTED | Use original playback. No justified frame selector. |
+| OF-COACH-004 Frame of Truth | Phase sequence | IMPLEMENTED | Seek the local event frame and confirm player position. Fall back to playback if unavailable. Device timing unverified. |
 | OF-COACH-005 ObservationCard | Phase sequence | IMPLEMENTED | Show named observation and at most one correction. Limited evidence excludes cues. |
 | OF-COACH-006 EvidenceRecovery | Phase sequence | IMPLEMENTED | Offer specific limitations, framing guidance and return to film. |
 | OF-COACH-007 Understand It screen | Phase sequence | IMPLEMENTED | Replaced unqualified summary/score with the coaching canvas. |
@@ -124,11 +124,11 @@ npm run typecheck and npx vitest run src/domain/__tests__/coaching.test.ts (4 pa
 | OF-GEN-001 Typed component contract | OF-COACH-008. | VERIFIED | Versioned strict discriminated union containing references only. |
 | OF-GEN-002 Native component registry | Phase sequence | IMPLEMENTED | Typed native registry for eligible panels. No executable content. |
 | OF-GEN-003 Deterministic selection | Phase sequence | VERIFIED | Re-resolve against this job only. |
-| OF-GEN-004 PhaseTimeline | Phase sequence | BLOCKED | No verified phase sequence or timestamps in ClipResultPayload. Remains ineligible. |
-| OF-GEN-005 GripTapeMap | Phase sequence | BLOCKED | No board-space reference or foot landmarks. Remains ineligible. |
-| OF-GEN-006 AxisFrameLock | Phase sequence | BLOCKED | No body axis landmarks or spatial calibration. Remains ineligible. |
+| OF-GEN-004 PhaseTimeline | Phase sequence | IMPLEMENTED | A verified catch event can mark the timeline. A full phase sequence is unavailable. |
+| OF-GEN-005 GripTapeMap | Phase sequence | IMPLEMENTED | Categorical foot zones for supported touchdown events. No measured coordinates. |
+| OF-GEN-006 AxisFrameLock | Phase sequence | IMPLEMENTED | Categorical shoulder alignment guide for a supported straight ollie. No calibrated angles. |
 | OF-GEN-007 StepOffAnalysis | Phase sequence | IMPLEMENTED | Explicit landing contact evidence only, no mental-state interpretation. |
-| OF-GEN-008 MicroDrillCard | Phase sequence | IMPLEMENTED | Use drill attached to the selected action only. |
+| OF-GEN-008 MicroDrillCard | Phase sequence | IMPLEMENTED | Native event-specific cue only after a supported frame. No provider-selected component. |
 | OF-GEN-009 Evidence degradation | Phase sequence | VERIFIED | Remove drill on degradation, retain supported observations. |
 | OF-GEN-010 GenUI verification | Phase sequence | VERIFIED | Tested unknown ID, missing property, wrong version, wrong reference, measurement and fallback. |
 
@@ -174,13 +174,13 @@ npm run typecheck and npx vitest run on history, coaching, experience passed (12
 
 | Task | Depends on | Status | Work and limitations |
 |---|---|---|---|
-| OF-DELTA-001 Comparison capability audit | OF-GEN-010 and OF-TAPE-005. | VERIFIED | Server summaries lack phase alignment. Restrict to landing_control and independent playback. |
-| OF-DELTA-002 Comparison eligibility | Phase sequence | VERIFIED | Require matching owner, trick, known stance, direction, phase evidence and distinct IDs. |
-| OF-DELTA-003 Baseline selection | Phase sequence | VERIFIED | Most recent earlier compatible local receipt by capture time. |
-| OF-DELTA-004 Comparison result contract | Phase sequence | IMPLEMENTED | Compare whole review ratings only for matching provider models. Otherwise indeterminate. Incompatible pairs excluded. No physical measurement claim. |
-| OF-DELTA-005 DeltaSync native component | Phase sequence | IMPLEMENTED | Independent playback with explicit references and media checks. No spatial or temporal alignment available. |
+| OF-DELTA-001 Comparison capability audit | OF-GEN-010 and OF-TAPE-005. | VERIFIED | The server now supports a frame observation. Comparison uses the local event pair and excludes review ratings. |
+| OF-DELTA-002 Comparison eligibility | Phase sequence | VERIFIED | Require the pinned pair, matching owner, battle, session, trick, stance, direction, event family, camera view and dimensions, known chronology and distinct source digests. |
+| OF-DELTA-003 Baseline selection | Phase sequence | VERIFIED | Pin the preceding submitted battle take at approval. No fallback to a different comparison. |
+| OF-DELTA-004 Comparison result contract | Phase sequence | VERIFIED | Use only supported event transitions. Matching generic provider tags or scores never unlock a rating comparison. |
+| OF-DELTA-005 DeltaSync native component | Phase sequence | IMPLEMENTED | Side-by-side event frames, user-confirmed phase for sync and separate spatial confirmation for ghost mode. Device verification pending. |
 | OF-DELTA-006 Measure the Shift screen | Phase sequence | IMPLEMENTED | Earned inline comparison, fallback guidance, back to coaching. |
-| OF-DELTA-007 Comparison regression tests | Phase sequence | VERIFIED | Tested ties, rating direction, missing evidence, incompatible context, same clip, non-favorable baseline and landing without improvement. |
+| OF-DELTA-007 Comparison regression tests | Phase sequence | VERIFIED | Tested observed changes in both directions, ties, missing and conflicting evidence, substituted pairs and provider-only ratings. |
 
 ## LAND
 
@@ -260,3 +260,14 @@ Changed docs/README.md, docs/zero-tab-release.md.
 | OF-RELSE-003 Hard release gates | Phase sequence | VERIFIED | NO-GO pending native build, real clip, account, privacy, persistence and store gates. |
 | OF-RELSE-004 Final documentation | Phase sequence | VERIFIED | Recorded actual tests, exports, review, blockers and rollback in zero-tab-release.md. No native timing samples. |
 | OF-RELSE-005 Pull request | Phase sequence | VERIFIED | [Draft PR #51](https://github.com/v9934296-spec/onflow-v1/pull/51) opened from feat/zero-tab-genui into main. GitHub confirmed open, draft and unmerged. |
+
+## PR #51 integration checkpoint
+
+Commit `4f63373` integrates main `9aa2126` into `feat/zero-tab-genui`. Prior phase descriptions and file lists record the work at those commits. The updated ATT, COACH, GEN and DELTA rows reflect this integration. See the [release assessment](zero-tab-release.md) for current limitations.
+
+Inspected both parents, the [bot finding](https://github.com/v9934296-spec/onflow-v1/pull/51#discussion_r5044292228), worker model mapping, OpenAPI schema, earned progression documentation and changed routes, store, UI and tests. Resolved 18 paths spanning the retired tabs group, camera, review, processing, result, tape, sign-in, clip mapping, loading, queue, transport, canvas, record control and tokens. The exact file lists are available via `git diff --name-status 6c77152 4f63373` for integration and `git diff --name-status 9aa2126 4f63373` for the PR.
+
+- Film uses the iPhone controls with durable drafts and the live camera tape. Approval retains capture context, baseline, consent and upload identity. Unapproved drafts reopen in Review and are excluded from submitted attempt counts.
+- Matching provider names cannot prove comparable models. Removed the rating comparison. DeltaSync uses the pinned, compatible frame events and waits for phase confirmation. Regression tests cover provider-only historical receipts, conflicting scores, absent frames and baseline substitution.
+- Integrated tests initially exposed an outdated enqueue call, a numeric fixture outside the score mapper and missing AppState and async-drain test setup. Corrected those and covered foreground retries, subscription cleanup and signed URL exclusion.
+- `npm run verify:phase0` passed all gates including 264 tests in 42 files. `ONFLOW_PYTHON=/workspace/scratch/env/bin/python npm run api:test` passed 542 with 4 skipped and 3 warnings. `CI=1 npm run bundle:ios -- --max-workers 2` passed. No unmerged index entries or conflict markers. Backend and dependency files match main. Closed beta remains NO-GO.
