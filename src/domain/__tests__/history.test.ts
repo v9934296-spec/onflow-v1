@@ -1,6 +1,7 @@
+import { battle } from "../battle";
 import { expect, it } from "vitest";
 import { groupByTrick, historyEntries } from "../history";
-import { mintClipId, mintLocalId, mintTrickId, mintUserId } from "../mappers/ids";
+import { mintSessionId, mintClipId, mintLocalId, mintTrickId, mintUserId } from "../mappers/ids";
 import type { ClipHistoryItem, OutboxRow } from "../models";
 
 const receipt: ClipHistoryItem = {
@@ -31,4 +32,17 @@ it("filters sealed and cancelled media and never opens an unprocessed account cl
     [{...receipt,upload_status:"pending"}], [], new Set());
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({href:null,unread:false,at:receipt.captured_at});
+});
+
+it("restores the latest eligible battle cue, scoped to owner, session, trick and stance", () => {
+  const item = { clipId:"receipt", target:"balance" as const, limited:false, evidence:"Weight shifts", cue:"Center your weight", drill:null };
+  const a = { ...local, sessionId: mintSessionId("s"), coaching:[item] };
+  const newer = { ...a, localId:mintLocalId("later"), capturedAt:"2026-10-04T00:00:00Z", coaching:[] };
+  const read = (rows: OutboxRow[]) => battle(rows, "owner", "s", local.trick!);
+  expect(read([a]).cue).toBe(item.cue);
+  expect(read([newer,a]).cue).toBeNull();
+  expect(read([{ ...newer, state:"analyzing" }, a])).toEqual({count:2, pending:["later"], cue:item.cue});
+  expect(read([{...a, ownerUserId:mintUserId("other")}, {...a,sessionId:null},
+    {...a,trick:{...a.trick!,stance:"Regular"}}, {...a,sealedUntil:1}, {...a,state:"cancelled"}]).count).toBe(0);
+  expect(read([{...a,clipId:mintClipId("wrong")}]).cue).toBeNull();
 });

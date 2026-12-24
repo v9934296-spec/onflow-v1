@@ -70,7 +70,7 @@ npm run typecheck and npx vitest run on media, tricks, reviewDraft, prepareVideo
 | OF-FILM-002 Native camera presentation | OF-FILM-001. | IMPLEMENTED | Native preview, elapsed time, recording cancel and controls. Device checks outstanding. |
 | OF-FILM-003 Media import | OF-FILM-001. | IMPLEMENTED | Reuse picker, cancellation and format guards. Decode selected video before staging. |
 | OF-FILM-004 Active trick switcher | OF-NAV-003. | IMPLEMENTED | Switch via catalog. Capture context follows the take through review. |
-| OF-FILM-005 Last valid coaching cue | OF-FILM-004. | DEFERRED | Await evidence selector in Battle integration. |
+| OF-FILM-005 Last valid coaching cue | OF-FILM-004. | IMPLEMENTED | See OF-BATTLE-003 for the integrated cue and empty state. |
 | OF-FILM-006 Real preflight integration | OF-FILM-002 and OF-FILM-003. | IMPLEMENTED | Actual decode, track dimensions, duration and file size. No inferred board visibility. |
 | OF-FILM-007 Capture verification | Phase sequence | IMPLEMENTED | Automated checks passed. No native camera or library available. |
 
@@ -113,7 +113,7 @@ npm run typecheck and npx vitest run on coaching, experience, resultLoad and tru
 
 ## GEN
 
-Commit GEN@pending. Inspected the changed files and domain/coaching, services/api/app/schemas/{clips,gemini_analysis}.py.
+Commit `10edd9a`. Inspected the changed files and domain/coaching, services/api/app/schemas/{clips,gemini_analysis}.py.
 
 Changed src/domain/__tests__/coaching.test.ts, src/domain/instruments.ts, src/ui/components/CoachingCanvas.tsx.
 
@@ -131,3 +131,19 @@ npm run typecheck and npx vitest run src/domain/__tests__/coaching.test.ts (4 pa
 | OF-GEN-008 MicroDrillCard | Phase sequence | IMPLEMENTED | Use drill attached to the selected action only. |
 | OF-GEN-009 Evidence degradation | Phase sequence | VERIFIED | Remove drill on degradation, retain supported observations. |
 | OF-GEN-010 GenUI verification | Phase sequence | VERIFIED | Tested unknown ID, missing property, wrong version, wrong reference, measurement and fallback. |
+
+## BATTLE
+
+Commit BATTLE@pending. Inspected the changed files and store/sessionStore, sessionAttempts and domain/attempts.
+
+Changed app/(tabs)/flow.tsx, app/capture.tsx, src/domain/__tests__/history.test.ts, src/domain/battle.ts, src/domain/models.ts, src/store/outbox.ts, src/store/upload.ts, src/store/useOwnedRows.ts, src/ui/components/BattleCue.tsx.
+
+npm run typecheck and npx vitest run on history, upload, sessionIsolation and outboxStore passed (42).
+
+| Task | Depends on | Status | Work and limitations |
+|---|---|---|---|
+| OF-BATTLE-001 Existing session architecture inspection | OF-ATT-007. | VERIFIED | Reused persisted owner session, trick and existing queue. |
+| OF-BATTLE-002 Persistent battle context | Phase sequence | IMPLEMENTED | Store validated observations on owned outbox receipts. Existing rows without evidence remain empty. |
+| OF-BATTLE-003 Battle presentation | Phase sequence | IMPLEMENTED | Show real clip and pending counts. Session keeps manual attempt log separate. Film uses last matching cue. |
+| OF-BATTLE-004 Context restoration | Phase sequence | IMPLEMENTED | Observe durable writes, sort by capture time, clear on abstention. No cross-account or cross-session lookup. |
+| OF-BATTLE-005 Battle verification | Phase sequence | VERIFIED | Tested pending, ordering, seals, stance, account, session and wrong receipt. Device validation pending. |

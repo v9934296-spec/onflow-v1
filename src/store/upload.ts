@@ -1,3 +1,4 @@
+import { observations } from "../domain/coaching";
 import { create } from "zustand";
 import * as FileSystem from "expo-file-system";
 import { completeUpload, fetchClipJob, initiateUpload, refreshUpload } from "../api/endpoints";
@@ -302,7 +303,7 @@ export async function applyJobPoll(
     return next;
   }
   if (polled.data.status === "completed") {
-    const next: OutboxRow = { ...row, state: "ready", errorKind: null };
+    const next: OutboxRow = { ...row, state: "ready", errorKind: null, coaching: observations(polled.data) };
     await upsertOutbox(next);
     return next;
   }

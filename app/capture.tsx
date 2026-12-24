@@ -1,3 +1,4 @@
+import { BattleCue } from "@/ui/components/BattleCue";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View, AppState } from "react-native";
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera";
@@ -7,8 +8,6 @@ import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { attemptsForSession, mergeAttempts, nextAttemptNumber } from "@/domain/attempts";
-import { useSessionAttemptsStore } from "@/store/sessionAttempts";
 import { color, space, textStyle } from "@/ui/tokens";
 import { Button } from "@/ui/components/Button";
 import { RecordControl } from "@/ui/components/RecordControl";
@@ -73,8 +72,6 @@ function Film() {
       setStarting(false);
     }
   }
-  const confirmedAttempts = useSessionAttemptsStore((s) => s.confirmed);
-  const pendingAttempts = useSessionAttemptsStore((s) => s.pending);
   const importLaunched = useRef(false);
   const camera = useRef<CameraView>(null);
   const startedAt = useRef<number | null>(null);
@@ -262,11 +259,6 @@ function Film() {
   }
 
   const overlayScale = { maxFontSizeMultiplier: 1.3 } as const;
-  const attemptNumber =
-    trick && session
-      ? nextAttemptNumber(attemptsForSession(mergeAttempts(confirmedAttempts, pendingAttempts), session.id), trick.trickId)
-      : null;
-
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <CameraView
@@ -300,15 +292,6 @@ function Film() {
               {[trick.stance, trick.direction].filter(Boolean).join(" · ")}
             </Text>
           ) : null}
-          {attemptNumber != null ? (
-            <Text
-              {...overlayScale}
-              accessibilityLabel={`Attempt ${attemptNumber}`}
-              style={{ ...textStyle.monoLg, color: color.neon }}
-            >
-              ATTEMPT {String(attemptNumber).padStart(2, "0")}
-            </Text>
-          ) : null}
           <Text
             {...overlayScale}
             accessibilityLabel={`Elapsed ${Math.floor(elapsed)} seconds of ${compressionContract.maxDurationSeconds}`}
@@ -329,9 +312,7 @@ function Film() {
             paddingHorizontal: space.lg,
           }}
         >
-          {!recording && <Text {...overlayScale} style={{ ...textStyle.instruction, color: color.textPrimary }}>
-            Keep your whole body and board in frame through the landing.
-          </Text>}
+          {!recording && <BattleCue compact />}
           {setup ?? <>
           <RecordControl
             recording={recording}

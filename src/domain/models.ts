@@ -1,3 +1,4 @@
+import type { Observation } from "./coaching";
 import type { Brand } from "./types/brand";
 import type { AttemptId, ClipId, JobId, LocalId, SessionId, TrickId, UserId } from "./types/ids";
 
@@ -127,6 +128,8 @@ export interface OutboxRow {
   readonly trick?: SelectedTrick | null;
   /** The skater's recorded call on this clip, once made. Never inferred. */
   readonly outcome?: AttemptOutcome | null;
+  /** Validated local projection only. Never persist signed playback URLs. */
+  readonly coaching?: readonly Observation[];
 }
 
 /** Authenticated backend History item, survives app reinstalls (unlike the local outbox). */

@@ -8,8 +8,20 @@ const SCHEMA_VERSION = 1;
 const rows = new Map<string, OutboxRow>();
 let hydrated = false;
 
+let revision = 0;
+const listeners = new Set<() => void>();
+
+export function subscribeOutbox(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export const outboxRevision = () => revision;
+
 function persist(): void {
   kv.set(kvKeys.outbox, JSON.stringify([...rows.values()]));
+  revision++;
+  listeners.forEach(listener => listener());
 }
 
 function ensureHydrated(): void {
@@ -86,6 +98,10 @@ export async function getOutbox(localId: string): Promise<OutboxRow | null> {
 }
 
 export async function listOutboxForUser(userId: string): Promise<OutboxRow[]> {
+  return ownedRows(userId);
+}
+
+export function ownedRows(userId: string): OutboxRow[] {
   ensureHydrated();
   return [...rows.values()].filter((row) => row.ownerUserId === userId && row.sealedUntil == null);
 }

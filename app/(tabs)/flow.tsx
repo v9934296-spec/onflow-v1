@@ -1,3 +1,4 @@
+import { BattleCue } from "@/ui/components/BattleCue";
 import { FilmActions } from "@/ui/components/FilmActions";
 import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
@@ -99,7 +100,7 @@ export default function SessionScreen() {
     return (
       <ScreenSafeArea>
       <FilmActions />
-        <OnFlowHeader title="SESSION" meta={["No session open"]} />
+        <OnFlowHeader title="BATTLE MODE" meta={["No session open"]} />
         <View style={{ flex: 1, justifyContent: "flex-end", paddingHorizontal: space.lg, paddingBottom: space.xl }}>
           <Text
             accessibilityRole="header"
@@ -150,7 +151,7 @@ export default function SessionScreen() {
     <ScreenSafeArea>
       <FilmActions />
       <OnFlowHeader
-        title="SESSION"
+        title="BATTLE MODE"
         meta={[
           "● Open",
           processing > 0 ? `${processing} ${processing === 1 ? "clip" : "clips"} processing` : null,
@@ -190,7 +191,8 @@ export default function SessionScreen() {
         <View style={{ paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.sm }}>
           {trick ? (
             <>
-              <OnFlowButton label="Film" size="hero" haptic onPress={() => router.push("/capture")} />
+              <BattleCue />
+              <OnFlowButton label="Film it" size="hero" haptic onPress={() => router.push("/capture")} />
               <OnFlowButton
                 label="Import clip"
                 variant="secondary"
