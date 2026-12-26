@@ -26,3 +26,17 @@ export async function syncBillingState(input: {
   const parsed = billingSyncSchema.safeParse(res.data);
   return parsed.success ? ok(parsed.data) : fail({ kind: "contract" });
 }
+
+export function reviewAllowance(data: unknown): number | "unlimited" | null {
+  const result = billingSyncSchema.safeParse(data);
+  if (!result.success) return null;
+  const { tier, monthly_free_remaining: monthly, bonus_analyses: bonus } = result.data;
+  if (monthly !== null) return monthly + bonus;
+  if (["trial", "pro", "coach", "session_reup"].includes(tier)) return "unlimited";
+  return tier === "free_expired" ? 0 : null;
+}
+
+export async function fetchReviewAllowance() {
+  const result = await apiRequest<unknown>("/api/v1/account/quota");
+  return result.ok ? reviewAllowance(result.data) : null;
+}
