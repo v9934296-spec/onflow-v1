@@ -26,6 +26,7 @@ const alphaTrick = {
 
 beforeEach(() => {
   for (const userId of ["alpha", "beta"]) {
+    kv.delete(kvUserKeys.pendingStarts(userId));
     kv.delete(kvUserKeys.activeSessionId(userId));
     kv.delete(kvUserKeys.activeSession(userId));
     kv.delete(kvUserKeys.selectedTrick(userId));
@@ -77,10 +78,25 @@ it("keeps recent and frequently called tricks private across accounts", () => {
 it("coalesces session taps and ignores a creation response after account switch", async () => {
   const api = await import("../../api/endpoints");
   const { startFreeSkateSession } = await import("../sessionActions");
-  const create = vi.spyOn(api, "createSession").mockResolvedValue({ ok: true, data: alphaSession });
+  let finish!: () => void;
+  const network = new Promise<void>((resolve) => { finish = resolve; });
+  const create = vi.spyOn(api, "createSession").mockImplementation(async (local) => {
+    await network;
+    return { ok: true, data: local! };
+  });
   const starts = [startFreeSkateSession(), startFreeSkateSession()];
+  const local = useSessionStore.getState().session;
+  expect(local).toBeTruthy();
+  if (!local) throw new Error("Missing local session");
+  expect(kv.get(kvUserKeys.pendingStarts("alpha"))).toContain(local.id);
+  expect((await Promise.all(starts)).every((r) => r.ok && r.data.id === local.id)).toBe(true);
+  const { ensureStarted } = await import("../sessionStarts");
+  const replay = ensureStarted("alpha", local.id);
   auth.userId = "beta";
-  expect((await Promise.all(starts)).every((r) => !r.ok)).toBe(true);
+  useSessionStore.getState().clearInMemory();
+  finish();
+  expect((await replay).ok).toBe(false);
+  expect(kv.get(kvUserKeys.pendingStarts("alpha"))).toContain(local.id);
   expect(create).toHaveBeenCalledOnce();
   expect(useSessionStore.getState().session).toBeNull();
   create.mockRestore();
@@ -142,7 +158,7 @@ it("does not replace an active battle with a delayed creation response", async (
   const create = vi.spyOn(api, "createSession").mockImplementationOnce(async (local) => ({ ok: true, data: local! }));
   const starting = startFreeSkateSession();
   useSessionStore.getState().setSession(alphaSession);
-  expect((await starting).ok).toBe(false);
+  expect((await starting).ok).toBe(true);
   expect(useSessionStore.getState().session).toEqual(alphaSession);
   create.mockRestore();
 });
