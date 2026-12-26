@@ -77,3 +77,14 @@ describe("skater profile store", () => {
     expect(store().profile).toBeNull();
   });
 });
+
+it("remembers dismissal locally without completing or sharing a profile", async () => {
+  await store().load("u1");
+  store().dismissWelcome();
+  store().purge("u1");
+  await store().load("u2");
+  expect(store().welcomeSeen).toBe(false);
+  await store().load("u1");
+  expect(store().welcomeSeen).toBe(true);
+  expect(store().profile).toBeNull();
+});

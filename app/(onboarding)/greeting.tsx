@@ -1,15 +1,15 @@
+import { useSkaterProfileStore } from "@/store/skaterProfileStore";
 import { OnboardingFrame } from "@/ui/components/OnboardingFrame";
-import { onboardingCopy } from "@/ui/copy/personalization";
-import { useOnboardingStep } from "@/ui/hooks/useOnboardingStep";
 
 export default function GreetingScreen() {
-  const { goNext } = useOnboardingStep("greeting");
+  const dismiss = useSkaterProfileStore((s) => s.dismissWelcome);
   return (
     <OnboardingFrame
-      title={onboardingCopy.greeting.title}
-      body={onboardingCopy.greeting.body}
-      nextLabel={onboardingCopy.greeting.action}
-      onNext={goNext}
+      title="Welcome to OnFlow"
+      body="Choose a trick and film your first try. You can personalize your profile later."
+      nextLabel="Start filming"
+      onNext={dismiss}
+      onSkip={dismiss}
     />
   );
 }
