@@ -256,6 +256,9 @@ export default function TrickScreen() {
                 onChange={setStance}
                 accessibilityLabel="Stance"
               />
+              {!stance && <Text style={{ ...textStyle.bodySm, color: color.amber }}>
+                Choose a stance to compare tries. Keep the same stance and direction.
+              </Text>}
               {explainer ? (
                 <Text style={{ ...textStyle.bodySm, color: color.textTertiary }}>{explainer}</Text>
               ) : null}

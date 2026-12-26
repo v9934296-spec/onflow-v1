@@ -272,8 +272,8 @@ export default function CaptureScreen() {
               {trick?.canonicalName ?? "Choose trick"}  <Text style={{ color: color.amber }}>⌄</Text>
             </Text>
             <Text style={{ ...textStyle.mono, color: color.textPrimary }}>
-              {[trick?.stance, trick?.direction].filter(Boolean).join("   /   ").toUpperCase() ||
-                (trick ? "SELECT STANCE TO COMPARE" : "KEEP YOUR FEET AND BOARD IN FRAME")}
+              {!trick ? "KEEP YOUR FEET AND BOARD IN FRAME" : !trick.stance ? "SELECT STANCE TO COMPARE"
+                : [trick.stance, trick.direction].filter(Boolean).join("   /   ").toUpperCase()}
             </Text>
           </Pressable>
           {!recording && <View style={styles.line}>
