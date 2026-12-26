@@ -48,8 +48,8 @@ def test_account_quota_includes_trial_fields(client: TestClient) -> None:
     assert quota.status_code == 200, quota.text
     body = quota.json()
     assert body["tier"] == "trial"
-    assert body["analyses_remaining"] == -1
+    assert body["analyses_remaining"] == 10000
     assert body["trial_expires_at"] is not None
     assert body["subscription_status"] == "active"
     assert body["bonus_analyses"] == 0
-    assert body["monthly_free_remaining"] is None
+    assert body["monthly_free_remaining"] == 10000

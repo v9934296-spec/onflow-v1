@@ -197,6 +197,9 @@ async def revenuecat_webhook(request: Request) -> dict:
     candidate_user_ids = _identity_candidates(event, rc_app_user_id)
     settings = get_settings()
     reup_ids = _reup_product_ids(settings)
+    pack_sizes = {pid: 3 for pid in reup_ids}
+    pack_sizes.update({settings.rc_product_reup_6.strip(): 6, settings.rc_product_reup_12.strip(): 12})
+    pack_sizes.pop("", None)
     pro_ids = _pro_product_ids(settings)
 
     if not pro_ids and settings.is_production_or_staging:
@@ -211,12 +214,12 @@ async def revenuecat_webhook(request: Request) -> dict:
     if not pro_ids and product_id:
         pro_ids = {product_id}
 
-    if event_type in _PRO_EVENTS and product_id in reup_ids:
+    if event_type in {"INITIAL_PURCHASE", "NON_RENEWING_PURCHASE"} and product_id in pack_sizes:
         applied = apply_revenuecat_mutation(
             event_id=event_id,
             candidate_user_ids=candidate_user_ids,
             rc_customer_id=rc_app_user_id,
-            bonus_delta=3,
+            bonus_delta=pack_sizes[product_id],
         )
         if applied.duplicate:
             return _duplicate_response(event_id)
@@ -242,6 +245,9 @@ async def revenuecat_webhook(request: Request) -> dict:
             "user_id": applied.user_id,
             "bonus_analyses": total,
         }
+
+    if product_id in pack_sizes:
+        return {"ok": True, "action": "ignored_non_purchase_pack_event"}
 
     entitlement_active: bool | None = None
     if event_type in _PRO_EVENTS:
@@ -275,6 +281,8 @@ async def revenuecat_webhook(request: Request) -> dict:
             entitlement_active=entitlement_active,
             pro_product_ids=pro_ids,
             event_timestamp_ms=event_timestamp_ms,
+            purchased_at_ms=_event_int(event, "purchased_at_ms"),
+            expiration_at_ms=_event_int(event, "expiration_at_ms"),
         )
         if applied.duplicate:
             return _duplicate_response(event_id)

@@ -35,12 +35,12 @@ export const errorCopy: Record<ErrorKind, ErrorCopy> = {
   },
   quota_exhausted: {
     title: "Out of analyses",
-    body: "Your clip is saved. Upgrade to keep getting reads on your attempts.",
+    body: "Your clip is saved. Add credits or see subscription plans to analyze it.",
     primaryAction: "See plans",
   },
   tier_gate: {
-    title: "Your trial has ended",
-    body: "Your footage is safe. Upgrade to analyze new clips.",
+    title: "Analysis unavailable",
+    body: "Your footage is safe. Check your plan to analyze new clips.",
     primaryAction: "See plans",
   },
   auth_expired: {

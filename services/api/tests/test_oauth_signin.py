@@ -86,7 +86,7 @@ def test_oauth_unverified_email_returns_403(
 
 
 @pytest.mark.parametrize("provider", ["google", "apple"])
-def test_oauth_new_user_gets_bonus_credit(
+def test_oauth_new_user_gets_no_extra_bonus_credit(
     oauth_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
     provider: str,
@@ -116,7 +116,7 @@ def test_oauth_new_user_gets_bonus_credit(
     assert r.status_code == 200, r.text
     data = r.json()
     assert data["is_new_user"] is True
-    assert data["bonus_analyses_remaining"] == 1
+    assert data["bonus_analyses_remaining"] == 0
 
 
 @pytest.mark.parametrize("provider", ["google", "apple"])

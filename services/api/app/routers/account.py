@@ -1,7 +1,7 @@
 """
 Signed-in account snapshot (quota, tier).
 
-``GET /quota`` reflects **product** tier and monthly limits (``clip_quota``). Per-route
+``GET /quota`` reflects **product** tier and analysis allowances (``clip_quota``). Per-route
 slowapi limits on export/delete are **security** throttles only — they do not change
 Gemini model or analysis quality.
 """
@@ -27,8 +27,9 @@ from app.core.rate_limit import (
     limiter,
     signed_in_user_key,
 )
-from app.core.tiers import normalize_tier, tier_has_unlimited_analyses
-from app.models import SessionAttemptModel, SkateSessionModel, UserModel, get_analyses_remaining
+from app.core.tiers import normalize_tier
+from app.services.clip_quota import allowance_remaining
+from app.models import SessionAttemptModel, SkateSessionModel, UserModel
 from app.routers.consent import consent_status_from_user
 from app.schemas.consent import ConsentStatus
 from app.schemas.skater_profile import SkaterProfileOut, SkaterProfilePatchRequest
@@ -46,7 +47,7 @@ class AccountQuotaResponse(BaseModel):
     bonus_analyses: int
     monthly_free_remaining: int | None = Field(
         default=None,
-        description="None when Pro/Coach (unlimited analyses).",
+        description="Remaining included analyses; legacy field name retained for client compatibility.",
     )
 
 
@@ -266,31 +267,10 @@ def get_account_quota(
     subscription_status = (user.subscription_status or "active") if user else "active"
     trial_expires_at = user.trial_expires_at if user and tier == "trial" else None
     bonus = db.get_bonus_analyses(user_id)
-    analyses_remaining = get_analyses_remaining(user) if user else 0
-    if not tier_has_feature(tier, "upload_clip"):
-        return AccountQuotaResponse(
-            tier=tier,
-            analyses_remaining=0,
-            trial_expires_at=trial_expires_at,
-            subscription_status=subscription_status,
-            bonus_analyses=bonus,
-            monthly_free_remaining=None,
-        )
-    if tier_has_unlimited_analyses(tier):
-        return AccountQuotaResponse(
-            tier=tier,
-            analyses_remaining=analyses_remaining,
-            trial_expires_at=trial_expires_at,
-            subscription_status=subscription_status,
-            bonus_analyses=bonus,
-            monthly_free_remaining=None,
-        )
-    used = repo.count_monthly_free_jobs(user_id)
-    cap = max(1, settings.rate_limit_free)
-    remaining = max(0, cap - used)
+    remaining = allowance_remaining(db, repo, user_id, settings.rate_limit_free)
     return AccountQuotaResponse(
         tier=tier,
-        analyses_remaining=remaining,
+        analyses_remaining=remaining + bonus,
         trial_expires_at=trial_expires_at,
         subscription_status=subscription_status,
         bonus_analyses=bonus,

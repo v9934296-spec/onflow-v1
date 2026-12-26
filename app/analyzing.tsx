@@ -172,7 +172,7 @@ export default function AnalyzingScreen() {
     return (
       <AsphaltSurface>
         <ScreenSafeArea style={{ justifyContent: "center" }}>
-          {isPro && (failureKind === "quota_exhausted" || failureKind === "tier_gate") ? (
+          {isPro && failureKind === "tier_gate" ? (
             <ErrorPanel kind="entitlement_syncing" onPrimary={() => void (async () => {
               await useBillingStore.getState().refresh();
               const billing = useBillingStore.getState();

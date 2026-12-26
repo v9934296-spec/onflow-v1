@@ -5,11 +5,12 @@ from collections.abc import Iterator
 from datetime import datetime, timezone
 from typing import Any, Protocol, runtime_checkable
 
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlmodel import Session, select
 
 from app.domain.clip_job import ClipJobRecord
 from app.models import ClipJobModel
+from app.core.quota_policy import Allowance, counts_for
 
 
 def _current_month_bounds_utc() -> tuple[datetime, datetime]:
@@ -48,6 +49,7 @@ class ClipJobRepository(Protocol):
     ) -> Iterator[ClipJobRecord]: ...
     def list_storage_refs_for_user(self, user_id: str) -> list[tuple[str, str]]: ...
     def list_resumable(self) -> list[ClipJobRecord]: ...
+    def count_allowance_jobs(self, user_id: str, allowance: Allowance) -> int: ...
     def count_monthly_free_jobs(self, user_id: str) -> int: ...
     def count_active_clip_jobs(self, user_id: str) -> int: ...
     def delete_all_for_user(self, user_id: str) -> None: ...
@@ -151,6 +153,15 @@ class InMemoryClipJobRepository:
             for j in self._by_id.values()
             if j.user_id == user_id
         ]
+
+    def count_allowance_jobs(self, user_id: str, allowance: Allowance) -> int:
+        return sum(
+            1 for j in self._by_id.values()
+            if j.user_id == user_id
+            and counts_for(j.quota_source, j.tier, allowance)
+            and (allowance.start is None or (j.created_at.replace(tzinfo=timezone.utc) if j.created_at.tzinfo is None else j.created_at) >= allowance.start)
+            and (allowance.end is None or (j.created_at.replace(tzinfo=timezone.utc) if j.created_at.tzinfo is None else j.created_at) < allowance.end)
+        )
 
     def count_monthly_free_jobs(self, user_id: str) -> int:
         # Mirrors the SQL implementation: compare ``created_at`` against
@@ -442,6 +453,10 @@ class SqlClipJobRepository:
             )
             return [(str(row[0]), str(row[1] or "")) for row in session.exec(stmt)]
 
+    def count_allowance_jobs(self, user_id: str, allowance: Allowance) -> int:
+        with self._session_factory() as session:
+            return count_allowance_jobs_sql(session, user_id, allowance)
+
     def count_monthly_free_jobs(self, user_id: str) -> int:
         # Range bounds keep this sargable: predicates compare ``created_at``
         # to bare timestamps so the planner can pick an index on
@@ -580,3 +595,16 @@ class SqlClipJobRepository:
             for m in session.exec(select(ClipJobModel).where(ClipJobModel.id.in_(job_ids))):
                 session.delete(m)
             session.commit()
+
+
+def count_allowance_jobs_sql(session: Session, user_id: str, allowance: Allowance) -> int:
+    job = ClipJobModel
+    legacy = or_(job.quota_source.is_(None), job.quota_source == "unlimited")
+    paid_tier = job.tier.in_(("pro", "coach"))
+    source = or_(job.quota_source == "pro_period", and_(legacy, paid_tier)) if allowance.source == "pro_period" else or_(job.quota_source == "monthly", and_(legacy, ~paid_tier))
+    stmt = select(func.count()).select_from(job).where(job.user_id == user_id, source)
+    if allowance.start is not None:
+        stmt = stmt.where(job.created_at >= allowance.start)
+    if allowance.end is not None:
+        stmt = stmt.where(job.created_at < allowance.end)
+    return int(session.exec(stmt).one())

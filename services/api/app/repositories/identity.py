@@ -311,7 +311,7 @@ class IdentityRepository:
                 google_sub=sub if provider == "google" else None,
                 apple_sub=sub if provider == "apple" else None,
                 email_verified=bool(email_verified),
-                bonus_analyses_granted=1,
+                bonus_analyses_granted=0,
                 bonus_analyses_used=0,
                 created_at=_utcnow(),
             )

@@ -472,10 +472,6 @@ def tier_has_feature(tier: str, feature: str) -> bool:
 
 def get_analyses_remaining(user: UserModel) -> int:
     normalized_tier = (user.tier or "").strip().lower()
-    if normalized_tier in {"trial", "pro", "session_reup"}:
-        return -1
-    if normalized_tier == "free_expired":
-        return 0
     return max(0, int(user.bonus_analyses or 0))
 
 

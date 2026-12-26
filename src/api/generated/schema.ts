@@ -1047,7 +1047,7 @@ export interface components {
             bonus_analyses: number;
             /**
              * Monthly Free Remaining
-             * @description None when Pro/Coach (unlimited analyses).
+             * @description Remaining included analyses; legacy field name retained for client compatibility.
              */
             monthly_free_remaining?: number | null;
         };

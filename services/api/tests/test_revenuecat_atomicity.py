@@ -404,3 +404,13 @@ def test_unrelated_product_expiration_cannot_revoke_pro(
 
     assert ignored["action"] == "ignored_unknown_product"
     assert client.app.state.db.get_user_tier(user_id) == "pro"
+
+
+@pytest.mark.parametrize(("product", "size"), [("onflow_reup_6", 6), ("onflow_reup_12", 12)])
+def test_new_reup_sizes_are_idempotent(client, product, size):
+    uid = _create_user(client, f"{product}@onflow.test")
+    event = dict(event_id=f"evt-{product}", event_type="NON_RENEWING_PURCHASE",
+                 app_user_id=uid, product_id=product)
+    assert _post_event(client, **event)["bonus_analyses"] == size
+    assert _post_event(client, **event)["action"] == "duplicate_event_ignored"
+    assert client.app.state.db.get_bonus_analyses(uid) == size

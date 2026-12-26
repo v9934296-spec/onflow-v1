@@ -63,12 +63,13 @@ describe("billing store", () => {
   it("syncs Pro tier from the server after identify", async () => {
     syncBillingState.mockResolvedValue({
       ok: true,
-      data: { tier: "pro", bonus_analyses: 0, monthly_free_remaining: null },
+      data: { tier: "pro", bonus_analyses: 0, monthly_free_remaining: 40 },
     });
     const { useBillingStore } = await import("../billingStore");
     await useBillingStore.getState().identify("user-1");
     expect(logIn).toHaveBeenCalledWith("user-1");
     expect(useBillingStore.getState().isPro).toBe(true);
+    expect(useBillingStore.getState().remaining).toBe(40);
   });
 
   it("loads monthly and annual plans from the current offering", async () => {
@@ -95,7 +96,8 @@ describe("billing store", () => {
     await store.getState().identify("user-1");
     expect(store.getState()).toMatchObject({ isPro: true, syncing: true, plans: [] });
     await store.getState().loadPlans();
-    expect(getOfferings).not.toHaveBeenCalled();
+    expect(getOfferings).toHaveBeenCalled();
+    expect(store.getState().plans.some(p => p.identifier === "$rc_monthly")).toBe(false);
     expect(await store.getState().purchase("$rc_monthly")).toBe(false);
     syncBillingState.mockResolvedValue({ ok: true, data: { tier: "pro", monthly_free_remaining: null, bonus_analyses: 0 } });
     await store.getState().refresh();

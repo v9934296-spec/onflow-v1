@@ -19,7 +19,7 @@ def normalize_tier(raw: str | None) -> str:
 
 
 def tier_has_unlimited_analyses(tier: str) -> bool:
-    return normalize_tier(tier) in {"trial", "pro", "session_reup"}
+    return False  # Every analysis tier is capped.
 
 
 def resolve_gemini_model_for_tier(tier: str | None, settings: Settings) -> str:
