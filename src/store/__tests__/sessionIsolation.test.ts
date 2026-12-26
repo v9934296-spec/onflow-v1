@@ -146,3 +146,30 @@ it("does not replace an active battle with a delayed creation response", async (
   expect(useSessionStore.getState().session).toEqual(alphaSession);
   create.mockRestore();
 });
+
+it("shows cached tricks while the refresh is still pending", async () => {
+  const api = await import("../../api/endpoints");
+  const { loadTrickCatalog } = await import("../tricks");
+  const { kvKeys } = await import("../kv");
+  const cached = { trickId: alphaTrick.trickId, name: "Kickflip", aliases: [], category: "flip", difficultyTier: 2 };
+  const updated = { ...cached, difficultyTier: 3 };
+  kv.set(kvKeys.trickCatalog, JSON.stringify([cached]));
+  let finish!: () => void;
+  const network = new Promise<void>((resolve) => { finish = resolve; });
+  const fetch = vi.spyOn(api, "fetchTricks").mockImplementation(async () => {
+    await network;
+    return { ok: true, data: [updated] };
+  });
+  const refreshed = vi.fn();
+  try {
+    expect(await loadTrickCatalog(refreshed)).toEqual({ ok: true, data: [cached] });
+    expect(refreshed).not.toHaveBeenCalled();
+    finish();
+    await vi.waitFor(() => expect(refreshed).toHaveBeenCalledWith([updated]));
+    kv.set(kvKeys.trickCatalog, JSON.stringify([{}]));
+    expect(await loadTrickCatalog()).toEqual({ ok: true, data: [updated] });
+  } finally {
+    fetch.mockRestore();
+    kv.delete(kvKeys.trickCatalog);
+  }
+});
