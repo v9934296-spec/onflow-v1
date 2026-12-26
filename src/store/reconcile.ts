@@ -5,6 +5,7 @@ import { retryPendingSessionEnd } from "./sessionActions";
 import { drainRecoverable } from "./upload";
 import { AppState } from "react-native";
 import { isOffline, subscribeNetworkRestored } from "./net";
+import { flushCrashReports } from "./crashReporting";
 
 /** Drain every owned queue: clips, outcomes, then a pending session end. */
 export async function reconcileOwnedWork(userId: string): Promise<void> {
@@ -16,6 +17,7 @@ export async function reconcileOwnedWork(userId: string): Promise<void> {
   if (useAuthStore.getState().userId !== userId) return;
   await useSessionAttemptsStore.getState().flush(userId, { force: true });
   if (useAuthStore.getState().userId === userId) await retryPendingSessionEnd();
+  if (useAuthStore.getState().userId === userId) await flushCrashReports();
 }
 
 export function subscribeReconcileTriggers(onTrigger: () => void): () => void {

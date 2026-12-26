@@ -344,6 +344,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client-crashes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Client Crash */
+        post: operations["post_client_crash_api_v1_client_crashes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/share-stats": {
         parameters: {
             query?: never;
@@ -1142,6 +1159,30 @@ export interface components {
              * @default true
              */
             ok: boolean;
+        };
+        /** ClientCrashRequest */
+        ClientCrashRequest: {
+            /** Message */
+            message: string;
+            /** Stack */
+            stack?: string | null;
+            /**
+             * Fatal
+             * @default false
+             */
+            fatal: boolean;
+            /** Platform */
+            platform?: string | null;
+            /** App Version */
+            app_version?: string | null;
+        };
+        /** ClientCrashResponse */
+        ClientCrashResponse: {
+            /**
+             * Accepted
+             * @default true
+             */
+            accepted: boolean;
         };
         /** ClipCompleteUploadResponse */
         ClipCompleteUploadResponse: {
@@ -2751,6 +2792,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientBetaEventResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_client_crash_api_v1_client_crashes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientCrashRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientCrashResponse"];
                 };
             };
             /** @description Validation Error */

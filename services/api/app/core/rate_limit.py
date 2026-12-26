@@ -217,6 +217,11 @@ def beta_event_limit_per_minute(key: str) -> str:
     return f"{get_settings().beta_event_rate_limit_per_minute}/minute"
 
 
+def client_crash_limit_per_minute(key: str) -> str:
+    _ = key
+    return f"{get_settings().client_crash_rate_limit_per_minute}/minute"
+
+
 # --- Account ---
 
 

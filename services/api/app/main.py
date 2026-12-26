@@ -31,6 +31,7 @@ from app.routers import (
     billing_sync,
     clips,
     clips_v1,
+    client_crash,
     consent,
     feed,
     health,
@@ -307,6 +308,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(oauth_signin.router)
     app.include_router(beta_events.router)
+    app.include_router(client_crash.router)
     app.include_router(admin_share.router)
     app.include_router(clips.router)
     app.include_router(clips_v1.router)

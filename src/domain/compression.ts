@@ -3,6 +3,7 @@
  *
  * These numbers are a starting point for the physical iPhone run, not a closed
  * measurement. Verify the native encoder against `docs/exp-001-compression.md` before release.
+ * Location stripping still runs on the owned copy before initiate-upload.
  */
 export const compressionContract = {
   container: "mp4",

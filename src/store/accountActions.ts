@@ -41,6 +41,7 @@ export async function requestAccountDeletion(userId: string) {
     ]) {
       kv.delete(key);
     }
+    kv.delete("onflow.crashQueue.v1");
     if (useAuthStore.getState().userId === userId) await useAuthStore.getState().signOut();
   }
   return result;

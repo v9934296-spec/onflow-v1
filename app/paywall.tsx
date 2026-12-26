@@ -90,7 +90,9 @@ export default function PaywallScreen() {
                   />
                 ))}
                 <Text style={detail}>
-                  Monthly or annual subscription, billed through your Apple ID. Renews automatically until cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in App Store Settings → Subscriptions.
+                  {plans.some((plan) => plan.identifier === "$rc_lifetime")
+                    ? "Monthly or annual subscription, billed through your Apple ID. Renews automatically until cancelled at least 24 hours before the end of the current period. Lifetime is a one-time App Store purchase. Manage or cancel subscriptions anytime in App Store Settings → Subscriptions."
+                    : "Monthly or annual subscription, billed through your Apple ID. Renews automatically until cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in App Store Settings → Subscriptions."}
                 </Text>
               </>
             ) : null}

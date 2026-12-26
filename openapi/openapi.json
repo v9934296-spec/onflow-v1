@@ -700,6 +700,52 @@
         ]
       }
     },
+    "/api/v1/client-crashes": {
+      "post": {
+        "tags": [
+          "client-crash"
+        ],
+        "summary": "Post Client Crash",
+        "operationId": "post_client_crash_api_v1_client_crashes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientCrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientCrashResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/share-stats": {
       "get": {
         "tags": [
@@ -1407,6 +1453,16 @@
           }
         },
         "responses": {
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
           "501": {
             "description": "Successful Response",
             "content": {
@@ -1415,16 +1471,6 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Add Participant Api V1 Sessions  Session Id  Participants Post"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1465,6 +1511,16 @@
           }
         ],
         "responses": {
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
           "501": {
             "description": "Successful Response",
             "content": {
@@ -1473,16 +1529,6 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Remove Participant Api V1 Sessions  Session Id  Participants  Participant User Id  Delete"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3029,6 +3075,73 @@
         "type": "object",
         "title": "ClientBetaEventResponse"
       },
+      "ClientCrashRequest": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "stack": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stack"
+          },
+          "fatal": {
+            "type": "boolean",
+            "title": "Fatal",
+            "default": false
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "ClientCrashRequest"
+      },
+      "ClientCrashResponse": {
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "ClientCrashResponse"
+      },
       "ClipCompleteUploadResponse": {
         "properties": {
           "id": {
@@ -3334,18 +3447,18 @@
           },
           "duration_seconds": {
             "type": "number",
-            "maximum": 30.0,
-            "exclusiveMinimum": 0.0,
+            "maximum": 30,
+            "exclusiveMinimum": 0,
             "title": "Duration Seconds"
           },
           "width_px": {
             "type": "integer",
-            "exclusiveMinimum": 0.0,
+            "exclusiveMinimum": 0,
             "title": "Width Px"
           },
           "height_px": {
             "type": "integer",
-            "exclusiveMinimum": 0.0,
+            "exclusiveMinimum": 0,
             "title": "Height Px"
           },
           "content_type": {
@@ -3358,8 +3471,8 @@
           },
           "size_bytes": {
             "type": "integer",
-            "maximum": 104857600.0,
-            "exclusiveMinimum": 0.0,
+            "maximum": 104857600,
+            "exclusiveMinimum": 0,
             "title": "Size Bytes"
           },
           "client_hint_trick_id": {
@@ -3463,7 +3576,7 @@
           },
           "schema_version": {
             "type": "integer",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Schema Version",
             "default": 1
           },
@@ -3576,8 +3689,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 10.0,
-                "minimum": 0.0
+                "maximum": 10,
+                "minimum": 0
               },
               {
                 "type": "null"
@@ -4213,18 +4326,18 @@
           },
           "at_ms": {
             "type": "integer",
-            "exclusiveMaximum": 30000.0,
-            "minimum": 0.0,
+            "exclusiveMaximum": 30000,
+            "minimum": 0,
             "title": "At Ms"
           },
           "width": {
             "type": "integer",
-            "exclusiveMinimum": 0.0,
+            "exclusiveMinimum": 0,
             "title": "Width"
           },
           "height": {
             "type": "integer",
-            "exclusiveMinimum": 0.0,
+            "exclusiveMinimum": 0,
             "title": "Height"
           },
           "source": {
@@ -4478,8 +4591,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 10.0,
-                "minimum": 0.0
+                "maximum": 10,
+                "minimum": 0
               },
               {
                 "type": "null"
@@ -4520,8 +4633,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 10.0,
-                "minimum": 0.0
+                "maximum": 10,
+                "minimum": 0
               },
               {
                 "type": "null"

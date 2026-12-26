@@ -6,6 +6,7 @@ import { useAuthStore } from "./authStore";
 import { compressionContract } from "../domain/compression";
 import { persistOwnedClip } from "./ownedMedia";
 import type { prepareVideo } from "./prepareVideo";
+import { prepareOwnedClip } from "./prepareClip";
 
 type Approval = { kind: "prepared"; video: Awaited<ReturnType<typeof prepareVideo>> }
   | { kind: "original"; takeId: string };
@@ -22,6 +23,7 @@ export async function enqueueClip(draft: OutboxRow, approval: Approval) {
     ? await persistOwnedClip(video.uri, `${localId}-prepared`, "video/mp4", sizeBytes)
     : draft.localUri;
   if (!localUri) return null;
+  const prepared = await prepareOwnedClip(localUri, sizeBytes);
   const creation = draft.mediaKind === "imported" && video?.capturedAt &&
     Number.isFinite(Date.parse(video.capturedAt)) ? video.capturedAt : null;
   const capturedAt = creation ?? draft.capturedAt;
@@ -33,7 +35,7 @@ export async function enqueueClip(draft: OutboxRow, approval: Approval) {
           Date.parse(r.capturedAt) < Date.parse(capturedAt))?.localId ?? null
     : null;
   const row: OutboxRow = {
-    ...draft, state: "pending", localUri, sizeBytes, durationSeconds,
+    ...draft, state: "pending", localUri, sizeBytes: prepared.sizeBytes, durationSeconds,
     preparedCopy: !!video, mimeType: video ? "video/mp4" : draft.mimeType,
     baselineId, capturedAt, captureTimeKnown: !!creation || draft.captureTimeKnown,
   };

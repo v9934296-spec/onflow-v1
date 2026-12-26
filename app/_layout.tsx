@@ -22,6 +22,7 @@ import {
   resumeStep,
 } from "@/domain/skaterProfile";
 import { color } from "@/ui/tokens";
+import { installCrashReporting } from "@/store/crashReporting";
 
 /**
  * Routes on authentication plus server-confirmed onboarding. A profile that is
@@ -42,6 +43,7 @@ function AuthGate({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
+    installCrashReporting();
     void initOutbox();
     void hydrate();
   }, [hydrate]);

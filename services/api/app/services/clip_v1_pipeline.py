@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -23,6 +25,7 @@ from app.services.clip_quota import (
 from app.services.clip_upload import as_utc, iso_z
 from app.services.job_queue import enqueue_clip_job
 from app.services.trick_registry import normalize_trick_name
+from app.services.video_location import strip_location_file
 from app.services.video_signature import looks_like_video_bytes
 
 logger = structlog.get_logger(__name__)
@@ -138,7 +141,44 @@ async def _verify_upload_object(storage: Any, clip: ClipModel) -> int:
             status_code=422,
             detail="Uploaded file is not a recognized video format — re-record and upload again.",
         )
-    return actual_size
+    return await _strip_uploaded_location(storage, clip, actual_size)
+
+
+async def _strip_uploaded_location(
+    storage: Any,
+    clip: ClipModel,
+    actual_size: int,
+) -> int:
+    """Remove GPS atoms after the magic-byte check. Fail open to the original bytes."""
+    try:
+        local_path = await storage.get_path(clip.storage_key)
+        changed = strip_location_file(local_path)
+        if not changed:
+            return actual_size
+        # Read first: LocalStorage.put truncates the same path it would read.
+        payload = Path(local_path).read_bytes()
+        try:
+            await storage.put(
+                clip.storage_key,
+                BytesIO(payload),
+                getattr(clip, "content_type", None) or "video/mp4",
+            )
+        except Exception:
+            # S3 get_path caches the local copy. Drop it so a retry re-reads the original.
+            try:
+                Path(local_path).unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
+        stripped_size = await storage.size(clip.storage_key)
+        return stripped_size if stripped_size and stripped_size > 0 else actual_size
+    except Exception:
+        logger.warning(
+            "clip_location_strip_failed clip_id=%s",
+            getattr(clip, "id", None),
+            exc_info=True,
+        )
+        return actual_size
 
 
 async def complete_v1_clip_upload(
