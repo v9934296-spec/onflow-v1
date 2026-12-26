@@ -1,4 +1,4 @@
-import { createSession, endSession as endSessionApi, fetchSession } from "../api/endpoints";
+import { endSession as endSessionApi, fetchSession } from "../api/endpoints";
 import { ensureStarted, pendingStarts, queueStart } from "./sessionStarts";
 import { fail, ok, type ApiErrorKind } from "../api/types";
 import { useSessionStore } from "./sessionStore";
@@ -19,33 +19,19 @@ export function selectCatalogTrick(
   };
 }
 
-const starts = new Map<string, ReturnType<typeof createSession>>();
-
 export async function startFreeSkateSession() {
   const owner = useAuthStore.getState().userId;
   if (!owner) return fail({ kind: "unauthorized" });
   const active = useSessionStore.getState().session;
   if (active && !active.endedAt) return ok(active);
-  const pending = starts.get(owner);
-  if (pending) return pending;
   const local = {
     id: mintSessionId(globalThis.crypto?.randomUUID?.() ?? globalThis.expo.uuidv4()),
     startedAt: new Date().toISOString(), endedAt: null, spotLabel: null, focusTrick: null,
   };
-  const request = createSession(local).then((created) => {
-    if (useAuthStore.getState().userId !== owner || useSessionStore.getState().session !== active)
-      return fail({ kind: "cancelled" });
-    if (!created.ok && ["offline", "server", "cancelled"].includes(created.error.kind)) {
-      queueStart(owner, local);
-      useSessionStore.getState().setSession(local);
-      return ok(local);
-    }
-    if (created.ok && (created.data.id !== local.id || created.data.endedAt)) return fail({ kind: "contract" });
-    if (created.ok) useSessionStore.getState().setSession(created.data);
-    return created;
-  }).finally(() => starts.delete(owner));
-  starts.set(owner, request);
-  return request;
+  queueStart(owner, local);
+  useSessionStore.getState().setSession(local);
+  void ensureStarted(owner, local.id).catch(() => undefined);
+  return ok(local);
 }
 
 export async function restoreActiveSession() {
