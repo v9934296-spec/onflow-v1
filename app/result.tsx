@@ -349,7 +349,7 @@ export default function ResultScreen() {
     setSaveError(false);
     try {
       const result = await recordOutcome(outcome, localId, clipId);
-      if (result === "saved" || result === "queued") {
+      if (result === "queued") {
         setRecorded(true);
         return true;
       }
