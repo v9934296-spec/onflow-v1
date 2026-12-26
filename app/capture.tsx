@@ -59,6 +59,19 @@ export default function CaptureScreen() {
   const recordingInFlight = useRef(false);
   const [permission, requestPermission, checkCamera] = useCameraPermissions();
   const [microphone, requestMicrophone, checkMicrophone] = useMicrophonePermissions();
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const sound = soundEnabled && !!microphone?.granted;
+  async function toggleSound() {
+    if (recordingInFlight.current) return;
+    if (microphone?.granted) return setSoundEnabled(!soundEnabled);
+    try {
+      setSoundEnabled(true);
+      if (microphone?.canAskAgain === false) await Linking.openSettings();
+      else await requestMicrophone();
+    } catch {
+      setSoundEnabled(false);
+    }
+  }
   const [cameraReady, setCameraReady] = useState(false);
   const picking = useRef(false);
   async function openLibrary() {
@@ -78,8 +91,9 @@ export default function CaptureScreen() {
 
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active") void Promise.all([checkCamera(), checkMicrophone()])
-        .catch(() => setError("unknown"));
+      if (state !== "active") return;
+      void checkCamera().catch(() => setError("unknown"));
+      void checkMicrophone().catch(() => setSoundEnabled(false));
     });
     return () => listener.remove();
   }, [checkCamera, checkMicrophone]);
@@ -147,8 +161,8 @@ export default function CaptureScreen() {
   }
 
   useEffect(() => {
-    if (error || lowStorage || !permission?.granted || !microphone?.granted) setCameraReady(false);
-  }, [error, lowStorage, permission?.granted, microphone?.granted]);
+    if (error || lowStorage || !permission?.granted) setCameraReady(false);
+  }, [error, lowStorage, permission?.granted]);
 
   if (!focused || !owner) return <View style={{ flex: 1, backgroundColor: color.bg }} />;
   const menu = <OnFlowButton label="Menu" size="compact" variant="secondary" disabled={recording || importing || starting}
@@ -165,7 +179,7 @@ export default function CaptureScreen() {
     );
   }
 
-  if (!permission || !microphone) {
+  if (!permission) {
     return (
       <AsphaltSurface>
         <Text style={{ ...textStyle.body, padding: space.xl, color: color.textPrimary }}>Checking camera access…</Text>
@@ -173,13 +187,11 @@ export default function CaptureScreen() {
     );
   }
 
-  if (!permission.granted || !microphone.granted) {
-    const permanent = (!permission.granted && !permission.canAskAgain) ||
-      (!microphone.granted && !microphone.canAskAgain);
+  if (!permission.granted) {
+    const permanent = !permission.canAskAgain;
     async function authorize() {
       try {
-        const cameraAllowed = permission?.granted || (await requestPermission()).granted;
-        if (cameraAllowed && !microphone?.granted) await requestMicrophone();
+        await requestPermission();
       } catch {
         setError("unknown");
       }
@@ -191,14 +203,14 @@ export default function CaptureScreen() {
           <Text style={{ ...textStyle.meta, color: color.amber }}>ONFLOW   /   01   FILM IT</Text>
           <Text style={{ ...textStyle.slate, color: color.textPrimary }}>Frame the whole trick.</Text>
           <Text style={{ ...textStyle.body, color: color.textPrimary }}>
-            OnFlow needs camera and microphone access to record your attempt with sound. You can also choose a video from your library.
+            Allow camera access to film. Sound is optional. You can also choose a video from your library.
           </Text>
           {permanent ? (
             <>
               <Button label="Open Settings" onPress={() => void Linking.openSettings()} />
             </>
           ) : (
-            <Button label="Allow recording" onPress={() => void authorize()} />
+            <Button label="Allow camera" onPress={() => void authorize()} />
           )}
           <Button
             loading={importing}
@@ -236,7 +248,7 @@ export default function CaptureScreen() {
         ref={camera}
         style={{ flex: 1 }}
         mode="video"
-        mute={false}
+        mute={!sound}
         videoQuality="720p"
         videoBitrate={4_000_000}
         onCameraReady={() => setCameraReady(true)}
@@ -261,6 +273,10 @@ export default function CaptureScreen() {
                 (trick ? "SELECT STANCE TO COMPARE" : "KEEP YOUR FEET AND BOARD IN FRAME")}
             </Text>
           </Pressable>
+          {!recording && <View style={styles.line}>
+            <OnFlowButton label={sound ? "Mic on" : "Mic off"} size="compact" variant="secondary"
+              disabled={saving || importing} onPress={() => void toggleSound()} />
+          </View>}
         </View>
         <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
           {!recording && session && trick && owner &&

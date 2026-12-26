@@ -63,7 +63,7 @@ export default function TrickScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    void loadTrickCatalog().then((res) => {
+    void loadTrickCatalog((items) => { if (!cancelled) setTricks(items); }).then((res) => {
       if (cancelled) return;
       if (!res.ok) setError(true);
       else {
@@ -84,7 +84,7 @@ export default function TrickScreen() {
   useEffect(() => {
     if (!tricks || !existing) return;
     const match = tricks.find((item) => item.trickId === existing.trickId);
-    if (match) setPicked(match);
+    if (match) setPicked((current) => current ?? match);
   }, [tricks, existing]);
 
   const usage = useMemo(() => readTrickUsage(), [tricks]);

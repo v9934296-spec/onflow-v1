@@ -12,21 +12,29 @@ function readCatalogCache(): CatalogTrick[] {
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as CatalogTrick[]) : [];
+    return Array.isArray(parsed) && parsed.every((t) =>
+      t && typeof t.trickId === "string" && t.trickId.trim() &&
+      typeof t.name === "string" && t.name.trim() && typeof t.category === "string" &&
+      Array.isArray(t.aliases) && t.aliases.every((v: unknown) => typeof v === "string") &&
+      Number.isFinite(t.difficultyTier)) ? parsed : [];
   } catch {
     return [];
   }
 }
 
-export async function loadTrickCatalog(): Promise<ApiResult<CatalogTrick[]>> {
+async function refreshCatalog() {
   const live = await fetchTricks();
-  if (live.ok) {
-    kv.set(kvKeys.trickCatalog, JSON.stringify(live.data));
-    return live;
-  }
-  const cached = readCatalogCache();
-  if (cached.length > 0) return ok(cached);
+  if (live.ok && live.data.length) kv.set(kvKeys.trickCatalog, JSON.stringify(live.data));
   return live;
+}
+
+export async function loadTrickCatalog(onRefresh?: (items: CatalogTrick[]) => void): Promise<ApiResult<CatalogTrick[]>> {
+  const cached = readCatalogCache();
+  if (!cached.length) return refreshCatalog();
+  void refreshCatalog().then((live) => {
+    if (live.ok && live.data.length) onRefresh?.(live.data);
+  }).catch(() => undefined);
+  return ok(cached);
 }
 
 export function readRecentTrickIds(): string[] {
