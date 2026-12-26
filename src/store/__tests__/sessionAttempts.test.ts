@@ -37,23 +37,23 @@ beforeEach(() => {
 describe("session attempts queue", () => {
   it("persists the outcome before the request and keeps it when the server is unreachable", async () => {
     await store().load("u1", "s1");
-    const synced = await store().record("u1", attempt("a1", "s1", "2026-09-05T10:00:00Z"));
-    expect(synced).toBe(false);
+    const queued = store().record("u1", attempt("a1", "s1", "2026-09-05T10:00:00Z"));
+    expect(queued).toBe(true);
     expect(store().pending.map((a) => a.id)).toEqual(["a1"]);
     expect(kv.get(kvUserKeys.pendingAttempts("u1"))).toContain("a1");
   });
 
   it("counts a queued attempt immediately", async () => {
     await store().load("u1", "s1");
-    await store().record("u1", attempt("a1", "s1", "2026-09-05T10:00:00Z"));
-    await store().record("u1", attempt("a2", "s1", "2026-09-05T10:01:00Z"));
+    store().record("u1", attempt("a1", "s1", "2026-09-05T10:00:00Z"));
+    store().record("u1", attempt("a2", "s1", "2026-09-05T10:01:00Z"));
     const visible = attemptsForSession(mergeAttempts(store().confirmed, store().pending), "s1");
     expect(nextAttemptNumber(visible, "kickflip")).toBe(3);
   });
 
   it("restores the queue for the same user and hides it from another", async () => {
     await store().load("u1", "s1");
-    await store().record("u1", attempt("a1", "s1", "2026-09-05T10:00:00Z"));
+    store().record("u1", attempt("a1", "s1", "2026-09-05T10:00:00Z"));
     useSessionAttemptsStore.setState({ userId: null, pending: [], queue: [] });
     await store().load("u1", "s1");
     expect(store().pending).toHaveLength(1);
@@ -76,17 +76,17 @@ describe("session attempts queue", () => {
 
   it("writes retry metadata after a failed flush and keeps the outcome", async () => {
     await store().load("u1", "s1");
-    await store().record("u1", attempt("a1", "s1", "2026-09-05T10:00:00Z"));
+    store().record("u1", attempt("a1", "s1", "2026-09-05T10:00:00Z"));
     const raw = kv.get(kvUserKeys.pendingAttempts("u1"));
     expect(raw).toContain("\"schemaVersion\":2");
-    expect(store().queue[0]?.flushCount).toBeGreaterThanOrEqual(1);
+    await vi.waitFor(() => expect(store().queue[0]?.flushCount).toBeGreaterThanOrEqual(1));
     expect(store().queue[0]?.idempotencyKey).toBe(store().pending[0]?.id);
     expect(store().pending.map((row) => row.id)).toEqual(["a1"]);
   });
 
   it("keeps a previous session's queued attempts while a new session is active", async () => {
     await store().load("u1", "s1");
-    await store().record("u1", attempt("a1", "s1", "2026-09-05T10:00:00Z"));
+    store().record("u1", attempt("a1", "s1", "2026-09-05T10:00:00Z"));
     await store().load("u1", "s2");
     expect(store().pending.map((a) => a.sessionId)).toEqual(["s1"]);
     expect(attemptsForSession(mergeAttempts(store().confirmed, store().pending), "s2")).toEqual([]);
@@ -97,15 +97,15 @@ it("does not report a permanent rejection as saved on the server", async () => {
   vi.spyOn(api, "syncAttempts").mockResolvedValue({
     ok: true, data: { accepted: [], rejected: [{ id: "a", reason: "outcome_immutable" }] },
   });
-  expect(await store().record("u1", attempt("a", "s", "2026-10-01T12:00:00Z"))).toBe(false);
-  expect(store().queue[0]?.state).toBe("dead");
+  expect(store().record("u1", attempt("a", "s", "2026-10-01T12:00:00Z"))).toBe(true);
+  await vi.waitFor(() => expect(store().queue[0]?.state).toBe("dead"));
 });
 
 it("drains offline backlogs in batches of at most 100 and handles concurrent records", async () => {
   const attempts = Array.from({ length: 105 }, (_, i) => attempt(String(i), "s", "2026-10-01T12:00:00Z"));
   kv.set(kvUserKeys.pendingAttempts("u1"), JSON.stringify({ schemaVersion: 1, attempts }));
   const send = vi.spyOn(api, "syncAttempts").mockImplementation(async (rows) => {
-    if (rows.length === 100) await store().record("u1", attempt("new", "s", "2026-10-01T12:01:00Z"));
+    if (rows.length === 100) store().record("u1", attempt("new", "s", "2026-10-01T12:01:00Z"));
     return { ok: true, data: { accepted: rows.map((item) => item.id), rejected: [] } };
   });
   await store().load("u1", null);
@@ -124,7 +124,8 @@ it.each([true, false])("reflects only acknowledged outcomes after offline sync, 
     capturedAt: call.loggedAt, bytesUploaded: 100, attemptCount: 0, nextRetryAt: null,
     errorKind: null, outcome: accepted ? null : "landed",
   });
-  await store().record("u1", call);
+  store().record("u1", call);
+  await vi.waitFor(() => expect(store().queue[0]?.flushCount).toBeGreaterThan(0));
   vi.spyOn(api, "syncAttempts").mockResolvedValue({ok: true, data: accepted
     ? {accepted: [call.id], rejected: []}
     : {accepted: [], rejected: [{id: call.id, reason: "outcome_immutable"}]}});

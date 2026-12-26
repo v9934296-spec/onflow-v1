@@ -239,9 +239,11 @@ export function resolveEntryRoute(input: {
   phase: "loading" | "signed_out" | "signed_in";
   profileStatus: ProfileStatus;
   completed: boolean;
+  welcomeSeen?: boolean;
 }): EntryRoute {
   if (input.phase === "loading") return "loading";
   if (input.phase === "signed_out") return "sign-in";
+  if (input.welcomeSeen) return "home";
   if (input.profileStatus === "unknown" || input.profileStatus === "loading") return "loading";
   if (input.profileStatus === "unavailable") return "home";
   return input.completed ? "home" : "onboarding";

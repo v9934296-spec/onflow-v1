@@ -17,16 +17,12 @@ import { initOutbox } from "@/store/outbox";
 import { reconcileOwnedWork, subscribeReconcileTriggers } from "@/store/reconcile";
 import {
   isOnboardingComplete,
-  onboardingSteps,
   resolveEntryRoute,
-  resumeStep,
 } from "@/domain/skaterProfile";
 import { color } from "@/ui/tokens";
 
 /**
- * Routes on authentication plus server-confirmed onboarding. A profile that is
- * unavailable (endpoint not deployed, or unreachable with nothing cached)
- * never blocks a skater from Home; onboarding is retried on the next load.
+ * The local welcome is independent of server profile completion.
  */
 function AuthGate({ children }: { children: ReactNode }) {
   const phase = useAuthStore((s) => s.phase);
@@ -36,7 +32,7 @@ function AuthGate({ children }: { children: ReactNode }) {
   const disconnectBilling = useBillingStore((s) => s.disconnect);
   const profileStatus = useSkaterProfileStore((s) => s.status);
   const completed = useSkaterProfileStore((s) => isOnboardingComplete(s.profile));
-  const draftStep = useSkaterProfileStore((s) => s.draftStep);
+  const welcomeSeen = useSkaterProfileStore((s) => s.userId === userId && s.welcomeSeen);
   const loadProfile = useSkaterProfileStore((s) => s.load);
   const segments = useSegments();
   const router = useRouter();
@@ -89,7 +85,7 @@ function AuthGate({ children }: { children: ReactNode }) {
     };
   }, [phase, userId, loadProfile]);
 
-  const route = resolveEntryRoute({ phase, profileStatus, completed });
+  const route = resolveEntryRoute({ phase, profileStatus, completed, welcomeSeen });
 
   useEffect(() => {
     if (route === "loading") return;
@@ -100,11 +96,11 @@ function AuthGate({ children }: { children: ReactNode }) {
       return;
     }
     if (route === "onboarding") {
-      if (!inOnboarding) router.replace(`/(onboarding)/${resumeStep(draftStep, onboardingSteps())}`);
+      if (!inOnboarding) router.replace("/(onboarding)/greeting");
       return;
     }
     if (onSignIn || inOnboarding) router.replace("/");
-  }, [route, segments, router, draftStep]);
+  }, [route, segments, router]);
 
   if (route === "loading") {
     return (

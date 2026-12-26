@@ -29,7 +29,7 @@ interface SessionAttemptsSlice {
   loading: boolean;
 
   load: (userId: string, sessionId: string | null) => Promise<void>;
-  record: (userId: string, attempt: Attempt) => Promise<boolean>;
+  record: (userId: string, attempt: Attempt) => boolean;
   flush: (userId: string, opts?: { force?: boolean }) => Promise<void>;
   retryDead: (userId: string, idempotencyKey?: string) => Promise<void>;
   dismissDead: (userId: string, idempotencyKey: string) => void;
@@ -135,7 +135,7 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
     await get().flush(userId);
   },
 
-  record: async (userId, attempt) => {
+  record: (userId, attempt) => {
     if (get().userId !== userId) {
       const queue = readQueue(userId);
       set({ userId, sessionId: null, confirmed: [], queue, pending: liveAttempts(queue) });
@@ -144,8 +144,9 @@ export const useSessionAttemptsStore = create<SessionAttemptsSlice>((set, get) =
     if (get().queue.some((item) => item.idempotencyKey === row.idempotencyKey)) return false;
     const queue = [...get().queue, row];
     applyQueue(set, userId, queue);
-    await get().flush(userId);
-    return get().userId === userId && !get().queue.some((item) => item.attempt.id === attempt.id);
+    // Success means durable on this phone. Only reconcileOutcomes confirms a make.
+    void get().flush(userId).catch(() => undefined);
+    return true;
   },
 
   flush: async (userId, opts) => {
