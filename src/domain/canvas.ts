@@ -160,14 +160,17 @@ export function battleRows(rows: OutboxRow[], owner: string, session: string, tr
 
 export function compare(prior: OutboxRow | undefined, current: OutboxRow) {
   const unavailable = (reason: string) => ({ verified: false, reason } as const);
+  if (!stanceWire(current.trick?.stance)) return unavailable("Choose a stance and film two tries with that stance.");
   if (!prior) return unavailable(current.baselineId
     ? "The previous try needs a completed review on this phone."
     : "Film another try from the same spot to compare.");
   if (current.baselineId !== prior.localId) return unavailable("This isn’t the previous try in this battle.");
   if (!current.battleId || !current.ownerUserId || prior.ownerUserId !== current.ownerUserId ||
       prior.battleId !== current.battleId || current.battleId !== current.sessionId ||
-      prior.sessionId !== current.sessionId || !sameTrick(prior.trick, current.trick) ||
-      !stanceWire(current.trick?.stance)) return unavailable("Match the trick, stance and battle.");
+      prior.sessionId !== current.sessionId || !sameTrick(prior.trick, current.trick)) return unavailable("Match the trick, stance, direction and battle.");
+  if (prior.state !== "ready") return unavailable(prior.state.startsWith("failed")
+    ? "Check the previous clip in History before comparing."
+    : "Your previous review is still pending. You can keep filming.");
   if (prior.localId === current.localId || prior.clipId === current.clipId ||
       !(Date.parse(prior.capturedAt) < Date.parse(current.capturedAt)) ||
       !prior.captureTimeKnown || !current.captureTimeKnown) return unavailable("We need two different tries with known filming times.");
