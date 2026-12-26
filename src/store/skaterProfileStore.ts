@@ -19,12 +19,13 @@ import { kv, kvUserKeys } from "./kv";
 /**
  * Skater profile — the last server-confirmed profile plus a locally persisted
  * onboarding draft. The draft is recovery state, never the source of truth:
- * only a server-returned `onboardingCompletedAt` lets the router treat
- * onboarding as done. Everything persisted is keyed by user so sign-out purges
+ * skipping the welcome never marks a server profile complete. Sign-out purges
  * exactly one account's data and another account can never read it.
  */
 interface SkaterProfileSlice {
   userId: string | null;
+  welcomeSeen: boolean;
+  dismissWelcome: () => void;
   status: ProfileStatus;
   profile: SkaterProfile | null;
   /** True when `profile` came from MMKV during a failed or pending load. */
@@ -90,6 +91,7 @@ function clearDraft(userId: string): void {
 
 const initial = {
   userId: null,
+  welcomeSeen: false,
   status: "unknown" as ProfileStatus,
   profile: null,
   fromCache: false,
@@ -102,11 +104,19 @@ const initial = {
 export const useSkaterProfileStore = create<SkaterProfileSlice>((set, get) => ({
   ...initial,
 
+  dismissWelcome: () => {
+    const { userId } = get();
+    if (!userId) return;
+    kv.set(kvUserKeys.welcomeSeen(userId), "1");
+    set({ welcomeSeen: true });
+  },
+
   load: async (userId) => {
     const cached = readProfile(userId);
     const persisted = readDraft(userId);
     set({
       userId,
+      welcomeSeen: kv.get(kvUserKeys.welcomeSeen(userId)) === "1",
       profile: cached,
       fromCache: cached != null,
       status: cached ? "loaded" : "loading",

@@ -14,10 +14,18 @@ export function CameraTape({ owner, session, trick }: {
   const ready = rows.filter((r) => r.state === "ready");
   const cue = ready.map(evidenceFor).find((r) => r.cue)?.cue;
   const last = rows[0];
+  const hint = !trick.stance ? null : !last ? "Film two tries in this battle from the same spot."
+    : last.state === "ready" ? (evidenceFor(last).frame
+      ? "Keep the same camera angle and framing for your next try."
+      : "Keep both feet and the board visible through landing.")
+    : last.state.startsWith("failed") ? "Check the last clip before comparing."
+    : last.state === "review" ? "Submit the last take to use it for comparison."
+    : "Previous review pending. You can keep filming.";
   const href = last && historyRowHref(last);
   const label = !last ? "First clip" : last.state === "review" ? "Review take" : last.state === "ready"
     ? "Open read" : last.state.startsWith("failed") ? "Check clip" : "In queue";
   return <View style={{ gap: space.xs }}>
+    {hint && <Text style={{ ...textStyle.bodySm, color: color.textPrimary }}>{hint}</Text>}
     {cue && <Pressable accessibilityRole="button" accessibilityLabel={`Read last cue aloud. ${cue}`}
       onPress={() => AccessibilityInfo.announceForAccessibility(cue)}
       style={{ padding: space.md, backgroundColor: "rgba(11,12,14,.88)", borderLeftWidth: 3, borderColor: color.amber }}>

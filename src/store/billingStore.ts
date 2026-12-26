@@ -5,6 +5,7 @@ import Purchases, {
   type PurchasesPackage,
 } from "react-native-purchases";
 import { create } from "zustand";
+import { queryClient } from "./queryClient";
 import { syncBillingState } from "../api/billing";
 import {
   hasProEntitlement,
@@ -243,6 +244,7 @@ async function reconcileReceipt(
   if (entitled) store.setState({ isPro: true, syncing: true, plans: [] });
   const synced = await syncBillingState({ hasPro: entitled, rcAppUserId: owner });
   if (ticket !== generation) return false;
+  if (action) void queryClient.invalidateQueries({ queryKey: ["reviewAllowance", owner] });
   const serverPro = synced.ok && synced.data.tier === "pro";
   const isPro = entitled || serverPro || (!synced.ok && store.getState().isPro);
   const syncing = isPro && (!entitled || !serverPro);

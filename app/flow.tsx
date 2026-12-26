@@ -15,6 +15,7 @@ import {
 import { useAuthStore } from "@/store/authStore";
 import { listRecoverable } from "@/store/outbox";
 import { useSessionAttemptsStore } from "@/store/sessionAttempts";
+import { ReviewAllowance } from "@/ui/components/ReviewAllowance";
 import { closeSession, startFreeSkateSession } from "@/store/sessionActions";
 import { useSessionStore } from "@/store/sessionStore";
 import { AttemptLogRow, TrickTallyRow } from "@/ui/components/AttemptLog";
@@ -187,6 +188,7 @@ export default function SessionScreen() {
         <View style={{ paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.sm }}>
           {trick ? (
             <>
+              <ReviewAllowance />
               <OnFlowButton label="Film" size="hero" haptic onPress={() => router.push("/capture")} />
               <OnFlowButton
                 label="Import clip"

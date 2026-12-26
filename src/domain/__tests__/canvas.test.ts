@@ -141,3 +141,10 @@ it("keeps a provider outage distinct from poor footage and ignores stale mechani
     tier: "unusable", cue: null, frame: null, instrument: { kind: "EvidenceRecovery", reason: "service" },
   });
 });
+
+it("explains missing stance and pending reviews without awarding a comparison", () => {
+  expect(compare(undefined, { ...latest, trick: { ...trick, stance: null } }))
+    .toMatchObject({ verified: false, reason: expect.stringContaining("stance") });
+  expect(compare({ ...earlier, state: "analyzing" }, latest))
+    .toMatchObject({ verified: false, reason: expect.stringContaining("pending") });
+});

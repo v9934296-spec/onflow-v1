@@ -1,6 +1,7 @@
 import { trackUpload } from "./nativeTransfers";
 import { create } from "zustand";
 import * as FileSystem from "expo-file-system";
+import { queryClient } from "./queryClient";
 import { completeUpload, fetchClipJob, initiateUpload, refreshUpload } from "../api/endpoints";
 import type { ApiError } from "../api/types";
 import type { OutboxRow } from "../domain/models";
@@ -183,6 +184,9 @@ async function initiatePipeline(existing: OutboxRow): Promise<OutboxRow> {
     direction: row.trick?.direction?.toLowerCase(),
   });
   if (!initiated.ok) {
+    if (initiated.error.kind === "quota") {
+      void queryClient.invalidateQueries({ queryKey: ["reviewAllowance", row.ownerUserId] });
+    }
     row = row.sessionId && initiated.error.status === 404
       ? withPermanent(row, "session_missing")
       : applyHttpFailure(row, initiated.error, "upload_failed_retryable");
@@ -263,6 +267,7 @@ async function completePipeline(existing: OutboxRow, allowReupload = true): Prom
 
   await assertActive(row);
   const completed = await completeUpload(existing.clipId);
+  void queryClient.invalidateQueries({ queryKey: ["reviewAllowance", existing.ownerUserId] });
   if (!completed.ok) {
     // Session validation runs before the server looks up an existing job.
     if (completed.error.status === 409 &&
