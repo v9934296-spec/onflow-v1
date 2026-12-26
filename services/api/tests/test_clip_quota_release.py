@@ -318,7 +318,7 @@ def test_released_bonus_credit_is_returned_to_the_user(
     """A bonus credit spent on a failed analysis comes back to the account."""
     from app.core.config import get_settings
 
-    monkeypatch.setenv("ONFLOW_RATE_LIMIT_FREE", "0")
+    monkeypatch.setenv("ONFLOW_RATE_LIMIT_FREE", "1")
     get_settings.cache_clear()
 
     user_id, headers = _free_user(client, "bonus-refund@onflow.test")

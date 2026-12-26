@@ -153,7 +153,7 @@ def test_oauth_returning_user_no_extra_bonus(
     assert r2.status_code == 200
     data = r2.json()
     assert data["is_new_user"] is False
-    assert data["bonus_analyses_remaining"] == 1
+    assert data["bonus_analyses_remaining"] == 0
 
 
 @pytest.mark.parametrize("provider", ["google", "apple"])

@@ -152,6 +152,7 @@ def _allowance(tier: str, rate_limit_free: int, session=None, user_id=None) -> A
         tier, free_cap, states,
         {p.strip() for p in settings.rc_monthly_product_ids.split(",") if p.strip()},
         {p.strip() for p in settings.rc_annual_product_ids.split(",") if p.strip()},
+        legacy_limit=0 if settings.is_production_or_staging else 40,
     )
 
 
@@ -160,7 +161,7 @@ def allowance_remaining(db, repo, user_id: str, rate_limit_free: int) -> int:
     tier = normalize_tier(db.get_user_tier(user_id))
     if tier != "pro" and get_settings().is_production_or_staging:
         user = db.get_user(user_id)
-        if user is None or not user.email_verified:
+        if user is None or not user.email_verified or user.pending_deletion_at is not None:
             return 0
     if isinstance(repo, SqlClipJobRepository):
         with Session(get_engine()) as session:
@@ -264,6 +265,8 @@ def _create_job_charging_quota_sql(
             select(UserModel).where(UserModel.id == user_id).with_for_update()
         ).first()
         if row is not None:
+            if row.pending_deletion_at is not None:
+                raise HTTPException(status_code=403, detail="account_deleted")
             db._expire_trial_if_due(session, row)
         tier = normalize_tier(row.tier if row is not None else "free")
         allowance = _allowance(tier, rate_limit_free, session, user_id)

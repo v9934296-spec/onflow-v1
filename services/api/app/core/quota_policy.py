@@ -19,8 +19,8 @@ def _timestamp(value):
         return None
 
 
-def allowance_for(tier, free_cap, states, monthly_ids, annual_ids, now=None):
-    """Unknown legacy Pro periods never reset automatically; renewal supplies dates."""
+def allowance_for(tier, free_cap, states, monthly_ids, annual_ids, now=None, *, legacy_limit=0):
+    """Fail closed on missing authoritative periods; development can opt in to a legacy allowance."""
     if tier != "pro":
         return Allowance("monthly", free_cap)
     now = now or datetime.now(timezone.utc)
@@ -42,7 +42,7 @@ def allowance_for(tier, free_cap, states, monthly_ids, annual_ids, now=None):
            _timestamp(s.get("expiration_at_ms")) is not None
            for s in states.values()):
         return Allowance("pro_period", 0)
-    return Allowance("pro_period", 40)
+    return Allowance("pro_period", legacy_limit)
 
 
 def counts_for(source, job_tier, allowance):
