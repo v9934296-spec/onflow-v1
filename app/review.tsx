@@ -19,6 +19,7 @@ import { enqueueClip } from "@/store/enqueueClip";
 
 import { ConfirmDialog } from "@/ui/components/Form";
 import { MediaStage } from "@/ui/components/MediaStage";
+import { ReviewAllowance } from "@/ui/components/ReviewAllowance";
 import { OnFlowButton } from "@/ui/components/OnFlowButton";
 import { OnFlowDivider } from "@/ui/components/OnFlowDivider";
 import { OnFlowMeta } from "@/ui/components/OnFlowMeta";
@@ -193,6 +194,7 @@ export default function ReviewScreen() {
           gap: space.sm,
         }}
       >
+        {!busy && <ReviewAllowance />}
         <OnFlowButton
           label="Send for review"
           size="hero"

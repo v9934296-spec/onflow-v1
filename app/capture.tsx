@@ -8,6 +8,7 @@ import * as Linking from "expo-linking";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CameraTape } from "@/ui/components/CameraTape";
+import { ReviewAllowance } from "@/ui/components/ReviewAllowance";
 import { startFreeSkateSession } from "@/store/sessionActions";
 import { inspectVideo } from "@/store/inspectVideo";
 import { OnFlowButton } from "@/ui/components/OnFlowButton";
@@ -205,6 +206,7 @@ export default function CaptureScreen() {
           <Text style={{ ...textStyle.body, color: color.textPrimary }}>
             Allow camera access to film. Sound is optional. You can also choose a video from your library.
           </Text>
+          <ReviewAllowance />
           {permanent ? (
             <>
               <Button label="Open Settings" onPress={() => void Linking.openSettings()} />
@@ -229,6 +231,7 @@ export default function CaptureScreen() {
     return (
       <AsphaltSurface>
         <ScreenSafeArea style={{ justifyContent: "center" }}>
+          <ReviewAllowance />
           <ErrorPanel kind="low_storage" onPrimary={() => void FileSystem.getFreeDiskStorageAsync()
             .then((bytes) => setLowStorage(bytes < LOW_STORAGE_BYTES)).catch(() => setError("low_storage"))} />
           {menu}
@@ -269,11 +272,12 @@ export default function CaptureScreen() {
               {trick?.canonicalName ?? "Choose trick"}  <Text style={{ color: color.amber }}>⌄</Text>
             </Text>
             <Text style={{ ...textStyle.mono, color: color.textPrimary }}>
-              {[trick?.stance, trick?.direction].filter(Boolean).join("   /   ").toUpperCase() ||
-                (trick ? "SELECT STANCE TO COMPARE" : "KEEP YOUR FEET AND BOARD IN FRAME")}
+              {!trick ? "KEEP YOUR FEET AND BOARD IN FRAME" : !trick.stance ? "SELECT STANCE TO COMPARE"
+                : [trick.stance, trick.direction].filter(Boolean).join("   /   ").toUpperCase()}
             </Text>
           </Pressable>
           {!recording && <View style={styles.line}>
+            <ReviewAllowance />
             <OnFlowButton label={sound ? "Mic on" : "Mic off"} size="compact" variant="secondary"
               disabled={saving || importing} onPress={() => void toggleSound()} />
           </View>}
