@@ -19,11 +19,25 @@ if (!device || device.distribution !== "internal" || device.ios?.simulator !== f
 }
 if (!production || production.distribution !== "store") fail("TestFlight builds must use distribution=store.");
 
+const productionHost = (() => {
+  try {
+    return new URL(String(production?.env?.EXPO_PUBLIC_API_URL ?? "")).host;
+  } catch {
+    return "";
+  }
+})();
+
 for (const [name, profile] of [["preview", simulator], ["device-preview", device], ["production", production]]) {
   const url = String(profile?.env?.EXPO_PUBLIC_API_URL ?? "");
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "https:") fail(`${name} EXPO_PUBLIC_API_URL must be HTTPS.`);
+    // Internal builds must never write to production data. Until a real
+    // staging API exists they point at a non-routable .invalid host, which
+    // fails safe (no network) instead of silently using production.
+    if (name !== "production" && productionHost && parsed.host === productionHost) {
+      fail(`${name} EXPO_PUBLIC_API_URL must not point at the production API (${productionHost}).`);
+    }
   } catch {
     fail(`${name} is missing a valid EXPO_PUBLIC_API_URL.`);
   }
