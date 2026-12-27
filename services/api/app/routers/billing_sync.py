@@ -4,7 +4,7 @@ Entitlement *changes* (tier upgrades/downgrades, Re-Up bonus credits) are applie
 the authenticated RevenueCat webhook (`/api/v1/webhooks/revenuecat`), which is the single
 source of truth. This endpoint deliberately does NOT grant tier or bonus from client-supplied
 claims: there is no server-side RevenueCat verification key, so trusting the client would let
-any signed-in user self-upgrade to a paid tier (unlimited analyses) for free.
+any signed-in user self-upgrade to a paid tier for free.
 """
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from app.core.auth import get_current_user
-from app.core.tiers import normalize_tier, tier_has_unlimited_analyses
+from app.core.tiers import normalize_tier
+from app.services.clip_quota import allowance_remaining
 
 router = APIRouter(prefix="/api/v1/billing", tags=["billing"])
 
@@ -77,16 +78,7 @@ def sync_billing(
 
     current_tier = normalize_tier(db.get_user_tier(user_id))
     bonus = db.get_bonus_analyses(user_id)
-    if tier_has_unlimited_analyses(current_tier):
-        return SyncResponse(
-            tier=current_tier,
-            bonus_analyses=bonus,
-            monthly_free_remaining=None,
-        )
-
-    cap = max(1, settings.rate_limit_free)
-    used = repo.count_monthly_free_jobs(user_id)
-    remaining = max(0, cap - used)
+    remaining = allowance_remaining(db, repo, user_id, settings.rate_limit_free)
     return SyncResponse(
         tier=current_tier,
         bonus_analyses=bonus,

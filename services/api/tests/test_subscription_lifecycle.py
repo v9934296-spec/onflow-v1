@@ -8,7 +8,7 @@ Lock subscription lifecycle behavior:
    trial downgrades to free_expired on the next get_user_tier call and writes a
    trial_expired subscription audit event. A trial row with no expiry timestamp
    downgrades immediately (fail toward the paid funnel, never toward unlimited).
-3. free_expired users cannot upload clips or start sessions; feed remains readable.
+3. free_expired users retain session logging and quota-gated clip analysis.
 
 Uses the shared ``client`` fixture from tests/conftest.py.
 """
@@ -268,7 +268,7 @@ def test_expired_trial_no_longer_has_unlimited_quota(client: TestClient) -> None
 # ---------------------------------------------------------------------------
 
 
-def test_free_expired_cannot_initiate_upload(client: TestClient) -> None:
+def test_free_expired_can_initiate_upload(client: TestClient) -> None:
     email = "free-expired-upload@onflow.test"
     user_id = _create_user(client, email)
     _set_tier(client, user_id, "free_expired")
@@ -276,11 +276,10 @@ def test_free_expired_cannot_initiate_upload(client: TestClient) -> None:
 
     r = client.post("/api/v1/clips/initiate-upload", json=_UPLOAD_BODY, headers=headers)
 
-    assert r.status_code == 403
-    assert r.json()["detail"] == "tier_gate"
+    assert r.status_code == 201, r.text
 
 
-def test_free_expired_cannot_create_session(client: TestClient) -> None:
+def test_free_expired_can_create_session(client: TestClient) -> None:
     email = "free-expired-session@onflow.test"
     user_id = _create_user(client, email)
     _set_tier(client, user_id, "free_expired")
@@ -288,8 +287,7 @@ def test_free_expired_cannot_create_session(client: TestClient) -> None:
 
     r = client.post("/api/v1/sessions", json={"spot_label": "Park"}, headers=headers)
 
-    assert r.status_code == 403
-    assert "free trial has ended" in r.json()["detail"].lower()
+    assert r.status_code == 201, r.text
 
 
 def test_free_user_can_upload_and_create_session(client: TestClient) -> None:

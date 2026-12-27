@@ -85,7 +85,7 @@ export function MediaStage({
   if (!uri) return null;
 
   return (
-    <FootagePlayer
+    <FootagePlayer nativeControls
       key={`${uri}:${playbackKey}`}
       uri={uri}
       accessibilityLabel={accessibilityLabel}

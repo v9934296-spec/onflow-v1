@@ -11,6 +11,7 @@ import { ScreenHeader, ScreenSafeArea } from "@/ui/components/ScreenChrome";
 import { useOffline } from "@/ui/hooks/useOffline";
 import { useAuthStore } from "@/store/authStore";
 import { useBillingStore } from "@/store/billingStore";
+import { isReupPackage } from "@/store/billingRules";
 
 export default function PaywallScreen() {
   const router = useRouter();
@@ -63,17 +64,21 @@ export default function PaywallScreen() {
           <Text accessibilityRole="alert" style={detail}>Connect to the internet to check your plan, buy or restore a subscription.</Text>
         ) : null}
         {message ? <Text accessibilityRole="alert" style={detail}>{message}</Text> : null}
+        {remaining != null && !offline ? <Text style={detail}>Analyses remaining · {remaining}</Text> : null}
         {isPro ? (
           <>
             {syncing ? <Button label="Retry sync" disabled={blocked} loading={checking} onPress={() => void check()} /> : null}
             <Button label="Manage subscription" variant="secondary" disabled={blocked} onPress={() => void manage()} />
+            {identified && !offline && plans.filter(p => isReupPackage(p.identifier)).map(plan => (
+              <Button key={plan.identifier} label={`${plan.label} · ${plan.price}`} loading={purchasing === plan.identifier} disabled={blocked} onPress={() => void purchase(plan.identifier)} />
+            ))}
+            <Text style={detail}>Purchased credits do not expire.</Text>
           </>
         ) : (
           <>
             <Text style={{ ...textStyle.body, color: color.textPrimary }}>
-              Get more clip reviews with OnFlow Pro.
+              Start with 3 free analyses. Keep logging sessions for free, or buy more clip reviews when you need them.
             </Text>
-            {remaining != null && !offline ? <Text style={detail}>Analyses remaining · {remaining}</Text> : null}
             {checking ? <Text style={detail}>Checking your plan…</Text> : null}
             {!offline && !checking && (!identified || status === "unavailable" || status === "error") ? (
               <ErrorPanel kind="store_unavailable" onPrimary={() => void check()} />
@@ -90,9 +95,7 @@ export default function PaywallScreen() {
                   />
                 ))}
                 <Text style={detail}>
-                  {plans.some((plan) => plan.identifier === "$rc_lifetime")
-                    ? "Monthly or annual subscription, billed through your Apple ID. Renews automatically until cancelled at least 24 hours before the end of the current period. Lifetime is a one-time App Store purchase. Manage or cancel subscriptions anytime in App Store Settings → Subscriptions."
-                    : "Monthly or annual subscription, billed through your Apple ID. Renews automatically until cancelled at least 24 hours before the end of the current period. Manage or cancel anytime in App Store Settings → Subscriptions."}
+                  Monthly and annual subscriptions renew automatically until cancelled. Included analyses reset with each paid billing period; unused included analyses do not roll over. Purchased credits do not expire. Manage or cancel subscriptions in App Store Settings → Subscriptions.
                 </Text>
               </>
             ) : null}

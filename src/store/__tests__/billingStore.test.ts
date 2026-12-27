@@ -63,12 +63,13 @@ describe("billing store", () => {
   it("syncs Pro tier from the server after identify", async () => {
     syncBillingState.mockResolvedValue({
       ok: true,
-      data: { tier: "pro", bonus_analyses: 0, monthly_free_remaining: null },
+      data: { tier: "pro", bonus_analyses: 0, monthly_free_remaining: 40 },
     });
     const { useBillingStore } = await import("../billingStore");
     await useBillingStore.getState().identify("user-1");
     expect(logIn).toHaveBeenCalledWith("user-1");
     expect(useBillingStore.getState().isPro).toBe(true);
+    expect(useBillingStore.getState().remaining).toBe(40);
   });
 
   it("loads monthly and annual plans from the current offering", async () => {
@@ -89,13 +90,29 @@ describe("billing store", () => {
     ]);
   });
 
+  it("loads only consumable credit packs for an existing Pro subscriber", async () => {
+    syncBillingState.mockResolvedValue({ ok: true, data: { tier: "pro", monthly_free_remaining: 0, bonus_analyses: 0 } });
+    getOfferings.mockResolvedValue({ current: { availablePackages: [
+      { identifier: "$rc_monthly", product: { priceString: "$9.99" } },
+      { identifier: "$rc_annual", product: { priceString: "$39.99" } },
+      { identifier: "reup_6", product: { priceString: "$2.99" } },
+      { identifier: "reup_12", product: { priceString: "$4.99" } },
+    ] } });
+    const { useBillingStore: store } = await import("../billingStore");
+    await store.getState().identify("user-1");
+    await store.getState().loadPlans();
+    expect(store.getState()).toMatchObject({ isPro: true, status: "ready", remaining: 0 });
+    expect(store.getState().plans.map(p => p.identifier)).toEqual(["reup_6", "reup_12"]);
+  });
+
   it("blocks a repeat purchase while the webhook is pending and recovers on refresh", async () => {
     syncBillingState.mockResolvedValue({ ok: true, data: { tier: "free", monthly_free_remaining: 1, bonus_analyses: 0 } });
     const { useBillingStore: store } = await import("../billingStore");
     await store.getState().identify("user-1");
     expect(store.getState()).toMatchObject({ isPro: true, syncing: true, plans: [] });
     await store.getState().loadPlans();
-    expect(getOfferings).not.toHaveBeenCalled();
+    expect(getOfferings).toHaveBeenCalled();
+    expect(store.getState().plans.some(p => p.identifier === "$rc_monthly")).toBe(false);
     expect(await store.getState().purchase("$rc_monthly")).toBe(false);
     syncBillingState.mockResolvedValue({ ok: true, data: { tier: "pro", monthly_free_remaining: null, bonus_analyses: 0 } });
     await store.getState().refresh();

@@ -1,3 +1,4 @@
+import type { SkateSession, SelectedTrick } from "./models";
 import { formatDuration } from "./attempts";
 
 export type MediaKind = "recorded" | "imported";
@@ -27,6 +28,8 @@ export function formatClipLength(seconds: number): string {
 }
 
 export interface ReviewParams {
+  readonly session?: SkateSession | null;
+  readonly trick?: SelectedTrick | null;
   readonly uri: string;
   readonly durationSeconds: number;
   readonly sizeBytes: number;

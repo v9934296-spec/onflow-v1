@@ -21,11 +21,11 @@ it("requires the owned receipt and replays the original call with stable identit
   expect(await recordOutcome("landed", "take", "receipt")).toBe("unavailable");
   expect(state.save).not.toHaveBeenCalled();
   state.owner = "a";
-  state.save.mockResolvedValue(true);
-  expect(await recordOutcome("missed", "take", "receipt")).toBe("saved");
+  state.save.mockReturnValue(true);
+  expect(await recordOutcome("missed", "take", "receipt")).toBe("queued");
   expect(state.save).toHaveBeenCalledWith("a", {
     id: "clip-take", trickId: "kickflip", canonicalName: "Kickflip", sessionId: "original",
     loggedAt: state.row.capturedAt, outcome: "missed",
   });
-  expect(state.write).toHaveBeenCalledWith({ ...state.row, outcome: "missed" });
+  expect(state.write).not.toHaveBeenCalled();
 });

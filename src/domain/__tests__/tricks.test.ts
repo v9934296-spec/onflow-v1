@@ -29,6 +29,12 @@ describe("trick registry helpers", () => {
     trick("bs-lip", "Backside Lipslide", "grind"),
   ];
 
+  it("shows the entire offline catalog when browsing", () => {
+    const all = Array.from({length:60}, (_,i) => trick(String(i), "Ollie " + i));
+    expect(filterTricks(all, "", null)).toHaveLength(60);
+    expect(filterTricks(all, "Ollie", null)).toHaveLength(12);
+  });
+
   it("caps search results at 12 and respects category", () => {
     expect(filterTricks(catalog, "", "grind")).toEqual([catalog[3]]);
     expect(filterTricks(catalog, "heel", null).map((t) => t.name)).toEqual([

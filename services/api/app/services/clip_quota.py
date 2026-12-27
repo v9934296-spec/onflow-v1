@@ -1,7 +1,7 @@
-"""Clip submission quota: Pro unlimited → bonus pool → monthly free cap.
+"""Clip submission quota: included free/paid allowance, then purchased credits.
 
 Cross-replica safety: ``create_job_charging_quota`` uses a single Postgres/SQLite
-transaction with ``SELECT … FOR UPDATE`` on the user row, then counts monthly
+transaction with ``SELECT … FOR UPDATE`` on the user row, then counts allowance
 jobs and inserts the clip job in the same transaction. Process-local locks remain
 as a fast path within one API worker.
 """
@@ -20,10 +20,13 @@ from sqlmodel import Session, select
 
 from app.core.config import get_settings
 from app.core.database import get_engine
-from app.core.tiers import normalize_tier, tier_has_unlimited_analyses
+from app.core.tiers import normalize_tier
+from app.core.quota_policy import allowance_for, Allowance
+from app.models_revenuecat import RcEntitlementStateModel
+import json
 from app.domain.clip_job import ClipJobRecord, JobAlreadyExists
 from app.models import ClipJobModel, UserModel
-from app.repositories.clip_jobs import ClipJobRepository, _current_month_bounds_utc
+from app.repositories.clip_jobs import ClipJobRepository, _current_month_bounds_utc, count_allowance_jobs_sql
 from app.repositories.identity import IdentityRepository
 
 logger = structlog.get_logger(__name__)
@@ -66,7 +69,7 @@ def begin_quota_release(job: Any) -> QuotaRelease:
     the reverse order can refund the same credit twice from two workers.
 
     Safe to call repeatedly. A job that is already released, or that was never
-    charged (Pro is unlimited), reports ``changed=False``.
+    charged under legacy unlimited semantics, reports ``changed=False``.
     """
     source = job.quota_source
 
@@ -137,6 +140,39 @@ def reserve_clip_submission(request: Request, user_id: str) -> tuple[str, str | 
         return _decide_quota(db, repo, user_id, settings.rate_limit_free)
 
 
+def _allowance(tier: str, rate_limit_free: int, session=None, user_id=None) -> Allowance:
+    settings = get_settings()
+    free_cap = 3 if settings.is_production_or_staging else max(0, rate_limit_free)
+    states = {}
+    if tier == "pro" and session is not None:
+        row = session.get(RcEntitlementStateModel, user_id)
+        if row is not None:
+            states = json.loads(row.product_states_json or "{}")
+    return allowance_for(
+        tier, free_cap, states,
+        {p.strip() for p in settings.rc_monthly_product_ids.split(",") if p.strip()},
+        {p.strip() for p in settings.rc_annual_product_ids.split(",") if p.strip()},
+        legacy_limit=0 if settings.is_production_or_staging else 40,
+    )
+
+
+def allowance_remaining(db, repo, user_id: str, rate_limit_free: int) -> int:
+    from app.repositories.clip_jobs import SqlClipJobRepository
+    tier = normalize_tier(db.get_user_tier(user_id))
+    if tier != "pro" and get_settings().is_production_or_staging:
+        user = db.get_user(user_id)
+        if user is None or not user.email_verified or user.pending_deletion_at is not None:
+            return 0
+    if isinstance(repo, SqlClipJobRepository):
+        with Session(get_engine()) as session:
+            allowance = _allowance(tier, rate_limit_free, session, user_id)
+            used = count_allowance_jobs_sql(session, user_id, allowance)
+    else:
+        allowance = _allowance(tier, rate_limit_free)
+        used = repo.count_allowance_jobs(user_id, allowance)
+    return max(0, allowance.limit - used)
+
+
 def _decide_quota(
     db: IdentityRepository,
     repo: ClipJobRepository,
@@ -144,13 +180,9 @@ def _decide_quota(
     rate_limit_free: int,
 ) -> tuple[str, str | None]:
     tier = normalize_tier(db.get_user_tier(user_id))
-    if tier_has_unlimited_analyses(tier):
-        return tier, "unlimited"
-
-    cap = max(1, rate_limit_free)
-    used = repo.count_monthly_free_jobs(user_id)
-    if used < cap:
-        return tier, "monthly"
+    allowance = _allowance(tier, rate_limit_free)
+    if repo.count_allowance_jobs(user_id, allowance) < allowance.limit:
+        return tier, allowance.source
 
     if db.try_consume_one_bonus(user_id):
         return tier, "bonus"
@@ -227,31 +259,25 @@ def _create_job_charging_quota_sql(
     build_record: Callable[[str, str | None], ClipJobRecord],
     rate_limit_free: int,
 ) -> ClipJobRecord:
-    """Single-transaction charge: lock user, count monthly, insert job."""
+    """Single-transaction charge: lock user, count allowance, insert job."""
     with Session(get_engine()) as session:
         row = session.exec(
             select(UserModel).where(UserModel.id == user_id).with_for_update()
         ).first()
-        cap = max(1, rate_limit_free)
-
-        if row is None:
-            # Dev Bearer / missing identity row: free monthly only (matches get_user_tier).
-            tier = "free"
-            if _count_monthly_free_jobs(session, user_id) >= cap:
-                raise _quota_exhausted_http()
-            quota_src: str | None = "monthly"
-        else:
+        if row is not None:
+            if row.pending_deletion_at is not None:
+                raise HTTPException(status_code=403, detail="account_deleted")
             db._expire_trial_if_due(session, row)
-            tier = normalize_tier(row.tier)
-            if tier_has_unlimited_analyses(tier):
-                quota_src = "unlimited"
-            elif _count_monthly_free_jobs(session, user_id) < cap:
-                quota_src = "monthly"
-            elif _consume_bonus_on_row(row):
-                session.add(row)
-                quota_src = "bonus"
-            else:
-                raise _quota_exhausted_http()
+        tier = normalize_tier(row.tier if row is not None else "free")
+        allowance = _allowance(tier, rate_limit_free, session, user_id)
+        verified = not get_settings().is_production_or_staging or (row is not None and row.email_verified)
+        if (tier == "pro" or verified) and count_allowance_jobs_sql(session, user_id, allowance) < allowance.limit:
+            quota_src = allowance.source
+        elif row is not None and _consume_bonus_on_row(row):
+            session.add(row)
+            quota_src = "bonus"
+        else:
+            raise _quota_exhausted_http()
 
         record = build_record(tier, quota_src)
         try:

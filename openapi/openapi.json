@@ -2649,7 +2649,7 @@
               }
             ],
             "title": "Monthly Free Remaining",
-            "description": "None when Pro/Coach (unlimited analyses)."
+            "description": "Remaining included analyses; legacy field name retained for client compatibility."
           }
         },
         "type": "object",

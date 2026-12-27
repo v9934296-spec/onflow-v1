@@ -258,8 +258,8 @@ class IdentityRepository:
     ) -> tuple[str, bool]:
         """
         Upsert user after provider token verification.
-        Returns (user_id, is_new_user). New users receive one OAuth signup bonus (granted/used columns).
-        Linking to an existing invite or email account does not grant the signup bonus.
+        Returns (user_id, is_new_user). New users receive no separate signup bonus;
+        the lifetime free allowance is enforced at analysis submission.
         """
         sub = sub.strip()
         if not sub:
@@ -311,7 +311,7 @@ class IdentityRepository:
                 google_sub=sub if provider == "google" else None,
                 apple_sub=sub if provider == "apple" else None,
                 email_verified=bool(email_verified),
-                bonus_analyses_granted=1,
+                bonus_analyses_granted=0,
                 bonus_analyses_used=0,
                 created_at=_utcnow(),
             )

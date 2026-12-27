@@ -5,7 +5,7 @@ from __future__ import annotations
 _FEATURES_BY_TIER: dict[str, set[str]] = {
     "trial": {"record_session", "upload_clip", "pte", "battles", "stats", "feed"},
     "free": {"record_session", "upload_clip", "pte", "battles", "stats", "feed"},
-    "free_expired": {"feed"},
+    "free_expired": {"record_session", "upload_clip", "pte", "battles", "stats", "feed"},
     "pro": {"record_session", "upload_clip", "pte", "battles", "stats", "feed"},
     "session_reup": {"record_session", "upload_clip", "pte", "battles", "stats", "feed"},
 }

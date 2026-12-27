@@ -41,25 +41,26 @@ export function TrickRow({
         style={{
           width: border.rule * 2,
           alignSelf: "stretch",
-          backgroundColor: selected ? color.neon : "transparent",
+          backgroundColor: selected ? color.orange : "transparent",
         }}
       />
       <Text
         numberOfLines={1}
         style={{
-          ...textStyle.slateSm,
-          color: selected ? color.textPrimary : color.textSecondary,
+          ...textStyle.comparison,
+          color: color.textPrimary,
           flex: 1,
           paddingLeft: space.lg - border.rule * 2,
         }}
       >
-        {trick.name.toUpperCase()}
+        {trick.name}
       </Text>
       <View style={{ paddingRight: space.lg, alignItems: "flex-end" }}>
-        <OnFlowMeta
-          items={[trick.category, uses >= 2 ? `${uses}×` : null]}
-          tone={selected ? "neon" : "tertiary"}
-        />
+        {selected ? (
+          <Text style={{ ...textStyle.h2, color: color.orange }}>✓</Text>
+        ) : (
+          <OnFlowMeta items={[trick.category, uses >= 2 ? `${uses}×` : null]} tone="alum" />
+        )}
       </View>
     </Pressable>
   );

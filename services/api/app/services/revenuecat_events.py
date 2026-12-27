@@ -114,6 +114,8 @@ def _load_product_states(state: RcEntitlementStateModel) -> dict[str, dict]:
             "active": active,
             "event_timestamp_ms": timestamp,
             "event_id": str(event_id or ""),
+            "purchased_at_ms": raw_entry.get("purchased_at_ms"),
+            "expiration_at_ms": raw_entry.get("expiration_at_ms"),
         }
     return normalized
 
@@ -157,6 +159,8 @@ def _apply_product_entitlement_event(
     event_timestamp_ms: int | None,
     event_id: str,
     pro_product_ids: set[str],
+    purchased_at_ms: int | None = None,
+    expiration_at_ms: int | None = None,
 ) -> tuple[bool, str]:
     states = _load_product_states(state)
     existing = states.get(product_id)
@@ -175,6 +179,8 @@ def _apply_product_entitlement_event(
         "active": active,
         "event_timestamp_ms": event_timestamp_ms,
         "event_id": event_id,
+        "purchased_at_ms": purchased_at_ms if purchased_at_ms is not None else (existing or {}).get("purchased_at_ms"),
+        "expiration_at_ms": expiration_at_ms if expiration_at_ms is not None else (existing or {}).get("expiration_at_ms"),
     }
     state.product_states_json = json.dumps(states, sort_keys=True, separators=(",", ":"))
     state.updated_at = _utcnow()
@@ -207,6 +213,8 @@ def apply_revenuecat_mutation(
     entitlement_active: bool | None = None,
     pro_product_ids: Iterable[str] = (),
     event_timestamp_ms: int | None = None,
+    purchased_at_ms: int | None = None,
+    expiration_at_ms: int | None = None,
 ) -> RevenueCatMutationResult:
     """Apply one RevenueCat billing mutation exactly once.
 
@@ -256,6 +264,8 @@ def apply_revenuecat_mutation(
                     event_timestamp_ms=event_timestamp_ms,
                     event_id=eid,
                     pro_product_ids=allowed_products,
+                    purchased_at_ms=purchased_at_ms,
+                    expiration_at_ms=expiration_at_ms,
                 )
                 if stale:
                     # Keep the stale event deduplicated, but do not alter the user or

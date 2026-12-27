@@ -9,6 +9,7 @@ import { syncBillingState } from "../api/billing";
 import {
   hasProEntitlement,
   isPaywallPackageIdentifier,
+  isReupPackage,
   paywallPlanLabel,
   PRO_ENTITLEMENT_ID,
   type PaywallPackageId,
@@ -16,7 +17,7 @@ import {
 
 export interface PaywallPlan {
   readonly identifier: PaywallPackageId;
-  readonly label: "Monthly" | "Annual" | "Lifetime";
+  readonly label: ReturnType<typeof paywallPlanLabel>;
   readonly price: string;
 }
 
@@ -151,7 +152,7 @@ export const useBillingStore = create<BillingSlice>((set, get) => ({
   loadPlans: async () => {
     const ticket = generation;
     await identityTask;
-    if (ticket !== generation || get().isPro) return;
+    if (ticket !== generation) return;
     if (!configurePurchases()) {
       set({ status: "unavailable", plans: [] });
       return;
@@ -159,7 +160,7 @@ export const useBillingStore = create<BillingSlice>((set, get) => ({
     set({ status: "loading", message: null });
     try {
       const offerings = await Purchases.getOfferings();
-      if (ticket !== generation || get().isPro) return;
+      if (ticket !== generation) return;
       const current = offerings.current;
       if (!current) {
         set({ status: "unavailable", plans: [] });
@@ -169,6 +170,7 @@ export const useBillingStore = create<BillingSlice>((set, get) => ({
       const plans: PaywallPlan[] = [];
       for (const item of current.availablePackages) {
         if (!isPaywallPackageIdentifier(item.identifier)) continue;
+        if (get().isPro && !isReupPackage(item.identifier)) continue;
         if (!item.product.priceString) continue;
         packageCache.set(item.identifier, item);
         plans.push({
@@ -177,11 +179,11 @@ export const useBillingStore = create<BillingSlice>((set, get) => ({
           price: item.product.priceString,
         });
       }
-      const order = { "$rc_monthly": 0, "$rc_annual": 1, "$rc_lifetime": 2 } as const;
+      const order = { "$rc_monthly": 0, "$rc_annual": 1, "reup_6": 2, "reup_12": 3 } as const;
       plans.sort((a, b) => order[a.identifier] - order[b.identifier]);
       const hasSubscriptions = plans.some((plan) => plan.identifier === "$rc_monthly")
         && plans.some((plan) => plan.identifier === "$rc_annual");
-      set({ status: hasSubscriptions ? "ready" : "unavailable", plans });
+      set({ status: (get().isPro ? plans.length > 0 : hasSubscriptions || plans.some(p => isReupPackage(p.identifier))) ? "ready" : "unavailable", plans });
     } catch {
       if (ticket !== generation) return;
       set({ status: "error", plans: [], message: "The App Store is unavailable right now." });
@@ -191,13 +193,19 @@ export const useBillingStore = create<BillingSlice>((set, get) => ({
   purchase: async (identifier) => {
     const { owner, identified, purchasing, restoring, isPro } = get();
     const item = packageCache.get(identifier);
-    if (!owner || !identified || !item || purchasing || restoring || isPro) return false;
+    if (!owner || !identified || !item || purchasing || restoring || (isPro && !isReupPackage(identifier))) return false;
     const ticket = generation;
     set({ purchasing: identifier, message: null });
     try {
-      if (await Purchases.getAppUserID() !== owner || generation !== ticket || get().isPro) return false;
+      if (await Purchases.getAppUserID() !== owner || generation !== ticket || (get().isPro && !isReupPackage(identifier))) return false;
       const { customerInfo } = await Purchases.purchasePackage(item);
       if (generation !== ticket) return false;
+      if (isReupPackage(identifier)) {
+        await reconcileReceipt(customerInfo, owner, ticket);
+        if (generation !== ticket) return false;
+        set({ message: "Credits purchased. Your balance updates after the store confirms the transaction." });
+        return true;
+      }
       return await reconcileReceipt(customerInfo, owner, ticket, "purchase");
     } catch (error) {
       if (ticket === generation && !isPurchaseCancelled(error)) {
@@ -245,18 +253,18 @@ async function reconcileReceipt(
   }
   const entitled = revenueCatHasPro(info);
   // Block repeat purchases immediately. The server alone enforces analysis quota.
-  if (entitled) store.setState({ isPro: true, syncing: true, plans: [] });
+  if (entitled) store.setState({ isPro: true, syncing: true, plans: store.getState().plans.filter(p => isReupPackage(p.identifier)) });
   const synced = await syncBillingState({ hasPro: entitled, rcAppUserId: owner });
   if (ticket !== generation) return false;
   const serverPro = synced.ok && synced.data.tier === "pro";
   const isPro = entitled || serverPro || (!synced.ok && store.getState().isPro);
   const syncing = isPro && (!entitled || !serverPro);
-  const remaining = synced.ok && synced.data.tier === "free" && synced.data.monthly_free_remaining != null
+  const remaining = synced.ok && synced.data.monthly_free_remaining != null
     ? synced.data.monthly_free_remaining + synced.data.bonus_analyses
     : null;
   store.setState({
     identified: true, isPro, syncing, remaining,
-    ...(isPro ? { plans: [] } : {}),
+    ...(isPro ? { plans: store.getState().plans.filter(p => isReupPackage(p.identifier)) } : {}),
     message: syncing ? "Your App Store and OnFlow plans are still syncing."
       : action && !isPro ? "No active Pro entitlement was found. Check your App Store account."
       : null,

@@ -12,7 +12,7 @@ export function CameraTape({ owner, session, trick }: {
   const router = useRouter();
   const rows = battleRows(useClips(owner), owner, session.id, trick);
   const ready = rows.filter((r) => r.state === "ready");
-  const cue = ready.map(evidenceFor).find((r) => r.cue)?.cue;
+  const cue = ready[0] && evidenceFor(ready[0]).cue;
   const last = rows[0];
   const href = last && historyRowHref(last);
   const label = !last ? "First clip" : last.state === "review" ? "Review take" : last.state === "ready"

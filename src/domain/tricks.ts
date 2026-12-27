@@ -34,7 +34,7 @@ export function filterTricks(
       if (!q) return true;
       return t.name.toLowerCase().includes(q) || t.aliases.some((a) => a.toLowerCase().includes(q));
     })
-    .slice(0, 12);
+    .slice(0, q ? 12 : undefined);
 }
 
 /** When the exact filter is empty, offer nearest registry names — never a custom invented trick. */

@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     sentry_traces_sample_rate: float = 0.1
 
     # Free tier: max analyses per calendar month (enforced in clip submission).
-    rate_limit_free: int = 4
+    rate_limit_free: int = 3
 
     # --- Security / abuse throttles (NOT product quota; NOT Gemini tier or model routing) ---
     # Invite email session + claim: per client IP (slowapi).
@@ -119,6 +119,10 @@ class Settings(BaseSettings):
 
     # RevenueCat store product IDs (webhook + docs)
     rc_product_reup_pack: str = "onflow_reup_pack_399"
+    rc_product_reup_6: str = "onflow_reup_6"
+    rc_product_reup_12: str = "onflow_reup_12"
+    rc_monthly_product_ids: str = "onflow_pro_monthly"
+    rc_annual_product_ids: str = "onflow_pro_annual"
     # Comma-separated Store product IDs that grant Pro (lifetime / yearly / monthly).
     # Unknown products are acknowledged but do not change tier.
     rc_pro_product_ids: str = ""

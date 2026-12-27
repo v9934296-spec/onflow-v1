@@ -378,3 +378,12 @@ def test_quality_signal_score_rounded_to_one_decimal() -> None:
     raw = {**SAMPLE_GOOD, "quality_signals": [{**SAMPLE_GOOD["quality_signals"][0], "score": 8.73}]}
     g = GeminiClipAnalysis.model_validate(raw)
     assert g.quality_signals[0].score == 8.7
+
+
+def test_frame_evidence_instructions_use_one_complete_fact_per_event():
+    from app.schemas.canvas import FACTS, EVENTS
+
+    prompt = build_gemini_clip_analysis_prompt(ClipAnalysisMetadata.all_unknown()).user_prompt
+    assert prompt.count("7. Include uncertainty_notes") == 1
+    for key, fact in FACTS.items():
+        assert prompt.count(f"{key} | {EVENTS[key]} | {fact}") == 1

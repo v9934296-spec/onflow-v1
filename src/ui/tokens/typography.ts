@@ -22,6 +22,12 @@ export const fontFamily = {
 } as const;
 
 export const textStyle = {
+  coachingCue: { fontSize: 21, lineHeight: 30, fontFamily: fontFamily.bodySemiBold },
+  instruction: { fontSize: 16, lineHeight: 24, fontFamily: fontFamily.body },
+  evidence: { fontSize: 13, lineHeight: 19, fontFamily: fontFamily.mono },
+  earnedStage: { fontSize: 14, lineHeight: 20, letterSpacing: 1, fontFamily: fontFamily.bodySemiBold },
+  comparison: { fontSize: 18, lineHeight: 26, fontFamily: fontFamily.bodySemiBold },
+
   /** The trick slate. The largest type in the product. */
   slate: { fontSize: 60, lineHeight: 58, letterSpacing: 0.5, fontFamily: fontFamily.display },
   /** Trick name in a row, a log entry, or a recap breakdown. */

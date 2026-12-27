@@ -42,7 +42,7 @@ def test_decodes_actual_frame_and_abstains_on_missing_evidence(tmp_path, sample_
     path.write_bytes(sample_valid_mp4_bytes)
     result = dict(review_readiness="usable", quality_signals=dict(
         duration_seconds=5, motion_detected=True, video_readable=True,
-        mechanics_dimensions=[dict(name="landing_control", evidence="Both feet are on the deck.")]))
+        mechanics_dimensions=[dict(name="landing_control", evidence="Both feet are on the deck at first contact.")]))
     event = Observation(event="both_on", view="rear", at_ms=0)
     frame = verify_frame(str(path), result, event)
     assert frame and frame["width"] > 0 and frame["height"] > 0
@@ -72,8 +72,13 @@ def test_no_provider_cost_or_final_charge_for_unusable_video(client, monkeypatch
     assert client.app.state.repo.count_monthly_free_jobs(user) == 0
 
 
+@pytest.mark.parametrize("event,detail,eligible", [
+    ("front_off", "The front foot steps off the deck at first contact.", True),
+    ("both_on", "Both feet aren't on the board at first contact.", False),
+    ("both_on", "Both feet are on the deck during setup.", False),
+])
 def test_worker_roundtrip_keeps_verified_event_and_one_job(
-    client, auth_headers, sample_valid_mp4_bytes, monkeypatch,
+    client, auth_headers, sample_valid_mp4_bytes, monkeypatch, event, detail, eligible,
 ):
     from app.services import clip_worker
     from app.schemas.gemini_analysis import GeminiClipAnalysis
@@ -87,9 +92,9 @@ def test_worker_roundtrip_keeps_verified_event_and_one_job(
         calls.append(1)
         return GeminiClipAnalysis.model_validate({
             **SAMPLE_GOOD, "uncertainty_notes": [],
-            "frame_observation": {"event": "front_off", "at_ms": 0, "view": "rear"},
+            "frame_observation": {"event": event, "at_ms": 0, "view": "rear"},
             "quality_signals": [{"name": "landing_control", "assessment": "Front step",
-                                 "evidence": "The front foot steps off the board at landing."}],
+                                 "evidence": detail}],
         })
 
     monkeypatch.setattr(clip_worker, "analyze_clip_with_gemini", analyze)
@@ -104,7 +109,11 @@ def test_worker_roundtrip_keeps_verified_event_and_one_job(
     complete = f"/api/v1/clips/{clip_id}/complete-upload"
     assert client.post(complete, headers=auth_headers).status_code == 200
     result = wait_for_terminal_job(client, clip_id, auth_headers)["result"]
-    assert result["frame_observation"]["event"] == "front_off"
-    assert result["frame_observation"]["width"] > 0
+    if eligible:
+        assert result["frame_observation"]["event"] == event
+        assert result["frame_observation"]["width"] > 0
+    else:
+        assert not result.get("frame_observation")
+        assert not result["quality_signals"]["mechanics_dimensions"]
     assert client.post(complete, headers=auth_headers).status_code == 409
     assert calls == [1]

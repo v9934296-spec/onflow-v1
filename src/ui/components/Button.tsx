@@ -11,7 +11,7 @@ export function Button({
   ...rest
 }: PressableProps & { label: string; variant?: Variant; loading?: boolean }) {
   const background =
-    variant === "primary" ? color.neon : variant === "destructive" ? color.red : color.surfaceAlt;
+    variant === "primary" ? color.orange : variant === "destructive" ? color.red : color.surfaceAlt;
   const foreground = variant === "primary" ? color.bg : color.textPrimary;
   const blocked = disabled || loading;
   return (
@@ -22,7 +22,7 @@ export function Button({
       disabled={blocked}
       style={({ pressed }) => ({
         minHeight: touchTarget.primaryButton,
-        borderRadius: radius.md,
+        borderRadius: radius.lg,
         alignItems: "center",
         justifyContent: "center",
         paddingHorizontal: 16,

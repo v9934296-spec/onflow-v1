@@ -1,4 +1,6 @@
 """One observed event, never provider-authored components or measurements."""
+import json
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,6 +11,15 @@ EVENTS = {
     "shoulders_parallel": "body_alignment", "shoulders_open": "body_alignment",
     "both_on": "landing_control", "front_off": "landing_control", "back_off": "landing_control",
 }
+
+
+# A closed, phase-specific vocabulary shared with the native client. The
+# provider must report the same fact in two fields. Never infer it from prose.
+FACTS: dict[str, str] = json.loads(Path(__file__).with_name("event_facts.json").read_text())
+
+
+def supports_event(event: str, evidence: object) -> bool:
+    return isinstance(evidence, str) and evidence.strip() == FACTS[event]
 
 
 class Observation(BaseModel):
