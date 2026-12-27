@@ -1,3 +1,5 @@
+import { mapClipJob } from "../../domain/mappers/clipJob";
+import { refreshCoaching } from "../outbox";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mintLocalId, mintUserId } from "../../domain/mappers/ids";
 import type { OutboxRow } from "../../domain/models";
@@ -146,4 +148,20 @@ it("isolates a failed file purge and retries it without restoring deleted accoun
   expect(await getOutbox("one")).toBeNull();
   expect(await getOutbox("other")).toEqual(other);
   expect(remove).toHaveBeenCalledTimes(3);
+});
+
+it("updates only owned evidence, drops withdrawn claims and preserves the confirmed call", async () => {
+  const read = mapClipJob({job_id:"r",status:"completed",result:{review_readiness:"usable",
+    quality_signals:{video_readable:true,motion_detected:true, mechanics_dimensions:[
+      {name:"balance",evidence:"Weight shifts to the toes"}]}}});
+  const saved = row({state:"ready", clipId:read.clipId, outcome:"landed"});
+  await upsertOutbox(saved);
+  refreshCoaching("different",saved.localId,read);
+  expect((await getOutbox(saved.localId))?.coaching).toBeUndefined();
+  refreshCoaching(saved.ownerUserId,saved.localId,{ ...read, videoPlaybackUrl: "https://example.com/signed", thumbnailUrl: "https://example.com/still" });
+  resetOutboxStoreForTests();
+  expect((await getOutbox(saved.localId))?.analysis).toMatchObject({clipId: read.clipId, videoPlaybackUrl: null, thumbnailUrl: null});
+  expect((await getOutbox(saved.localId))?.coaching).toHaveLength(1);
+  refreshCoaching(saved.ownerUserId,saved.localId,{...read,readiness:"insufficient"});
+  expect(await getOutbox(saved.localId)).toMatchObject({outcome:"landed",coaching:[]});
 });

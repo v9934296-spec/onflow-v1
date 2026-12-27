@@ -14,13 +14,13 @@ export function CameraScrims() {
     >
       <View style={{ height: 168 }}>
         <View style={{ flex: 3, backgroundColor: scrim.top }} />
-        <View style={{ flex: 2, backgroundColor: "rgba(10,10,11,0.42)" }} />
-        <View style={{ flex: 2, backgroundColor: "rgba(10,10,11,0.18)" }} />
+        <View style={{ flex: 2, backgroundColor: "rgba(11,12,14,0.42)" }} />
+        <View style={{ flex: 2, backgroundColor: "rgba(11,12,14,0.18)" }} />
       </View>
       <View style={{ flex: 1 }} />
       <View style={{ height: 228 }}>
-        <View style={{ flex: 2, backgroundColor: "rgba(10,10,11,0.22)" }} />
-        <View style={{ flex: 2, backgroundColor: "rgba(10,10,11,0.52)" }} />
+        <View style={{ flex: 2, backgroundColor: "rgba(11,12,14,0.22)" }} />
+        <View style={{ flex: 2, backgroundColor: "rgba(11,12,14,0.52)" }} />
         <View style={{ flex: 3, backgroundColor: scrim.bottom }} />
       </View>
     </View>

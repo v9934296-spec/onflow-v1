@@ -1,3 +1,4 @@
+import type { Observation } from "./coaching";
 import type { Brand } from "./types/brand";
 import type { AttemptId, ClipId, JobId, LocalId, SessionId, TrickId, UserId } from "./types/ids";
 
@@ -54,6 +55,8 @@ export interface AnalysisResult {
   readonly processingNotes: readonly string[];
   readonly primaryIssueLabel: string | null;
   readonly bestCue: string | null;
+  readonly target?: string | null;
+  readonly correction?: { cue: string; reason: string; drill: string | null } | null;
   readonly quality: QualitySignals;
   readonly mechanics: readonly MechanicsRow[];
   readonly videoPlaybackUrl: string | null;
@@ -108,6 +111,8 @@ export interface OutboxRow {
   readonly jobPhase?: "pending" | "processing";
   readonly baselineId?: LocalId | null;
   readonly preparedCopy?: boolean;
+  readonly mediaRemoved?: boolean;
+  readonly completedAt?: number;
   readonly schemaVersion: 1;
   readonly localId: LocalId;
   readonly ownerUserId: UserId;
@@ -135,6 +140,8 @@ export interface OutboxRow {
   readonly trick?: SelectedTrick | null;
   /** The skater's recorded call on this clip, once made. Never inferred. */
   readonly outcome?: AttemptOutcome | null;
+  /** Validated local projection only. Never persist signed playback URLs. */
+  readonly coaching?: readonly Observation[];
 }
 
 /** Authenticated backend History item, survives app reinstalls (unlike the local outbox). */

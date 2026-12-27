@@ -160,7 +160,7 @@ export const useBillingStore = create<BillingSlice>((set, get) => ({
     set({ status: "loading", message: null });
     try {
       const offerings = await Purchases.getOfferings();
-      if (ticket !== generation || get().isPro) return;
+      if (ticket !== generation) return;
       const current = offerings.current;
       if (!current) {
         set({ status: "unavailable", plans: [] });

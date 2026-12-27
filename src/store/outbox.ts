@@ -1,3 +1,5 @@
+import { observations } from "../domain/coaching";
+import type { AnalysisResult } from "../domain/models";
 import { stopUploads } from "./nativeTransfers";
 import { isTerminal } from "../domain/outbox";
 import { mintLocalId } from "../domain/mappers/ids";
@@ -25,8 +27,12 @@ export function getDraft(id?: string, owner?: string | null) {
   return row && row.ownerUserId === owner && row.state === "review" && row.sealedUntil == null ? row : null;
 }
 
+let revision = 0;
+export const outboxRevision = () => revision;
+
 function persist(): void {
   kv.set(kvKeys.outbox, JSON.stringify([...rows.values()]));
+  revision++;
   for (const notify of listeners) notify();
 }
 
@@ -61,7 +67,7 @@ export async function upsertOutbox(row: OutboxRow): Promise<void> {
   if (row.schemaVersion !== SCHEMA_VERSION) throw new Error("Unsupported outbox version");
   const previous = rows.get(row.localId);
   if (previous && previous.ownerUserId !== row.ownerUserId) throw new Error("Outbox ownership mismatch");
-  if (previous && (previous.state === "cancelled" || previous.sealedUntil != null ||
+  if (previous && (previous.state === "cancelled" || (previous.mediaRemoved && !row.mediaRemoved) || previous.sealedUntil != null ||
       (previous.state !== "review" && previous.baselineId !== row.baselineId) ||
       previous.battleId !== row.battleId || previous.trick?.trickId !== row.trick?.trickId ||
       previous.trick?.stance !== row.trick?.stance || previous.trick?.direction !== row.trick?.direction ||
@@ -109,8 +115,11 @@ export async function getOutbox(localId: string): Promise<OutboxRow | null> {
 }
 
 export async function listOutboxForUser(userId: string): Promise<OutboxRow[]> {
-  ensureHydrated();
-  return [...rows.values()].filter((row) => row.ownerUserId === userId && row.sealedUntil == null);
+  return ownedRows(userId);
+}
+
+export function ownedRows(userId: string): OutboxRow[] {
+  return ownedSnapshot(userId);
 }
 
 export async function listRecoverable(userId: string): Promise<OutboxRow[]> {
@@ -128,7 +137,7 @@ export async function cancelOutbox(localId: string, ownerUserId: string): Promis
   ensureHydrated();
   const row = rows.get(localId);
   if (!row || row.ownerUserId !== ownerUserId || row.sealedUntil != null || isTerminal(row)) return;
-  await upsertOutbox({ ...row, state: "cancelled", errorKind: null });
+  await upsertOutbox({ ...row, state: "cancelled", completedAt: Date.now(), errorKind: null });
   stopUploads(ownerUserId, localId);
 }
 
@@ -152,13 +161,36 @@ export function sealAccountMedia(userId: string, now = Date.now()) {
   persist();
 }
 
+export function ownsPath(row: OutboxRow, documents: string | null) {
+  if (!documents || !row.localId || !/^[a-zA-Z0-9._-]+$/.test(row.localId)) return false;
+  const extension = row.mimeType === "video/quicktime" ? "mov" : "mp4";
+  const name = row.preparedCopy ? row.localId + "-prepared" : row.localId;
+  return row.localUri === documents + "onflow/queued-clips/" + name + "." + extension;
+}
+
 export async function removeOwnedCopy(row: OutboxRow) {
   const fs = await import("expo-file-system");
   if (!fs.documentDirectory) throw new Error("Documents unavailable");
-  const extension = row.mimeType === "video/quicktime" ? "mov" : "mp4";
-  const owned = `${fs.documentDirectory}onflow/queued-clips/${encodeURIComponent(row.preparedCopy ? `${row.localId}-prepared` : row.localId)}.${extension}`;
-  // A legacy library reference, even with a forged relative path, isn't ours.
-  if (row.localUri === owned) await fs.deleteAsync(owned, { idempotent: true });
+  if (ownsPath(row, fs.documentDirectory)) await fs.deleteAsync(row.localUri, { idempotent: true });
+}
+
+/** Only an immutable, settled row may lose its video. Keep analysis, outcome,
+ * and pinned references. Never revive a purged row after a delayed delete. */
+export async function clearFinishedCopy(row: OutboxRow, allowed: () => boolean) {
+  const fs = await import("expo-file-system");
+  ensureHydrated();
+  if (rows.get(row.localId) !== row || row.sealedUntil != null || row.mediaRemoved ||
+      !(row.state === "ready" || row.state === "cancelled") || !ownsPath(row, fs.documentDirectory) ||
+      [...rows.values()].some((other) => other !== row && other.localUri === row.localUri) ||
+      !allowed()) return false;
+  await fs.deleteAsync(row.localUri, { idempotent: true });
+  const current = rows.get(row.localId);
+  if (!current || current.ownerUserId !== row.ownerUserId || current.localUri !== row.localUri ||
+      current.state !== row.state || current.mediaRemoved) return false;
+  rows.set(row.localId, { ...current, mediaRemoved: true });
+  try { persist(); }
+  catch (error) { rows.set(row.localId, current); throw error; }
+  return true;
 }
 
 /** Run before resuming the outbox. Returning in time unseals only this account. */
@@ -218,4 +250,24 @@ export function newLocalId(): LocalId {
 export function resetOutboxStoreForTests(): void {
   rows.clear();
   hydrated = false;
+}
+
+// Reopening an older review can add evidence or withdraw it. Always use the
+// latest owned row so outcome delivery and sealing cannot be rolled back.
+export function refreshCoaching(owner: string, localId: string, result: AnalysisResult) {
+  ensureHydrated();
+  const row = rows.get(localId);
+  if (!row || row.ownerUserId !== owner || row.sealedUntil != null || row.state !== "ready"
+    || row.clipId !== result.clipId || result.status !== "completed") return;
+  const coaching = observations(result);
+  const analysis = { ...result, videoPlaybackUrl: null, thumbnailUrl: null };
+  if (JSON.stringify(row.coaching) === JSON.stringify(coaching) &&
+      JSON.stringify(row.analysis) === JSON.stringify(analysis)) return;
+  rows.set(localId, { ...row, coaching, analysis });
+  try {
+    persist();
+  } catch (error) {
+    rows.set(localId, row);
+    throw error;
+  }
 }

@@ -2,7 +2,7 @@ import type { Attempt, AttemptOutcome } from "../domain/models";
 import { mintAttemptId } from "../domain/mappers/ids";
 import { useAuthStore } from "./authStore";
 import { useSessionAttemptsStore } from "./sessionAttempts";
-import { getOutbox, upsertOutbox } from "./outbox";
+import { getOutbox } from "./outbox";
 
 /** A repeat after interruption replays the identical attempt and original skate time. */
 export async function recordOutcome(outcome: AttemptOutcome, localId: string, clipId: string) {
@@ -19,15 +19,8 @@ export async function recordOutcome(outcome: AttemptOutcome, localId: string, cl
     loggedAt: row.capturedAt,
   };
   const store = useSessionAttemptsStore;
-  const synced = await store.getState().record(owner, attempt);
-  if (useAuthStore.getState().userId !== owner) return "unavailable";
+  if (store.getState().record(owner, attempt)) return "queued";
   const pending = store.getState().queue.find((r) => r.attempt.id === attempt.id);
-  if (!synced && (!pending || pending.state === "dead" || pending.attempt.outcome !== outcome)) return "conflict";
-  if (!synced) return "queued";
-  const latest = await getOutbox(localId);
-  if (latest?.ownerUserId === owner && latest.clipId === clipId && latest.outcome === outcome &&
-      useAuthStore.getState().userId === owner) return "saved";
-  if (latest !== row || useAuthStore.getState().userId !== owner) return "unavailable";
-  await upsertOutbox({ ...row, outcome });
-  return "saved";
+  if (pending && pending.state !== "dead" && pending.attempt.outcome === outcome) return "queued";
+  return "conflict";
 }

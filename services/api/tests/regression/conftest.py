@@ -12,24 +12,22 @@ checks fire via autouse session fixture only when regression mode is on.
 
 from __future__ import annotations
 
-import json
 import os
 import warnings
-from pathlib import Path
 
 import pytest
 
 from app.core.gemini_config import GeminiNotConfiguredError, get_gemini_api_key
 from app.services.gemini_prompt import PROMPT_VERSION
+from tests.regression.corpus import validate_corpus
 
 REGRESSION_ENABLED = os.getenv("GEMINI_REGRESSION_ENABLED") == "1"
 
-REGISTRY_PATH = Path(__file__).parent / "fixtures" / "registry.json"
 
 # Bump this when you have REVIEWED every fixture contract against the new
 # prompt. A mismatch between this and PROMPT_VERSION is intentional friction:
 # it forces a human to confirm the moat still holds after a prompt edit.
-EXPECTED_PROMPT_VERSION = "2026-12-24"
+EXPECTED_PROMPT_VERSION = "2026-12-25"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -42,39 +40,16 @@ def _regression_session_guards() -> None:
         yield
         return
 
-    _guard_registry_non_empty()
+    try:
+        validate_corpus()
+        if int(os.getenv("GEMINI_REGRESSION_REPEATS", "5")) < 1:
+            raise ValueError("At least one run per attempt is required")
+    except (ValueError, KeyError, OSError) as error:
+        pytest.fail(str(error), pytrace=False)
     _guard_prompt_version_pinned()
     _guard_api_key_present()
 
     yield
-
-
-def _guard_registry_non_empty() -> None:
-    """
-    Refuse to report green on zero assertions. If the suite is enabled but
-    the registry is empty, that's a config error, not a clean run.
-    """
-    if not REGISTRY_PATH.is_file():
-        pytest.fail(
-            f"GEMINI_REGRESSION_ENABLED=1 but registry file is missing: {REGISTRY_PATH}",
-            pytrace=False,
-        )
-    try:
-        with REGISTRY_PATH.open(encoding="utf-8") as f:
-            registry = json.load(f)
-    except (json.JSONDecodeError, OSError) as exc:
-        pytest.fail(
-            f"GEMINI_REGRESSION_ENABLED=1 but registry could not be read: {REGISTRY_PATH} ({exc})",
-            pytrace=False,
-        )
-    fixtures = registry.get("fixtures", [])
-    if not fixtures:
-        pytest.fail(
-            "GEMINI_REGRESSION_ENABLED=1 but fixtures/registry.json is empty. "
-            "Refusing to report green on zero assertions. "
-            "Add at least one fixture before running the regression suite.",
-            pytrace=False,
-        )
 
 
 def _guard_prompt_version_pinned() -> None:

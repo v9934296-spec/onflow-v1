@@ -105,3 +105,10 @@ describe("result load", () => {
     expect(jobPollDelayMs(31_000)).toBe(5_000);
   });
 });
+
+it("drops a late receipt belonging to a different clip", () => {
+  const data = job("completed");
+  expect(completedResult(data, "new")).toBeNull();
+  expect(interpretResultLoad({ clipId: "new", elapsedMs: 0, poll: { ok: true, data } }))
+    .toMatchObject({ phase: "failed", analysis: null, keepPolling: false });
+});

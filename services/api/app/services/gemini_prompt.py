@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.services.trick_registry import resolve_trick
+from app.schemas.canvas import FACTS, EVENTS
 
 
 def get_response_schema_hint() -> str:
@@ -69,7 +70,7 @@ def get_response_schema_hint() -> str:
 }"""
 
 # Format: ISO date. Change only for semantic prompt edits.
-PROMPT_VERSION = "2026-12-24"
+PROMPT_VERSION = "2026-12-25"
 
 
 # System instructions for primary clip analysis.
@@ -360,17 +361,14 @@ camera, full body, feet and deck in view. Supply integer at_ms from video start
 for the actual event frame, view (side_left or side_right for travel direction
 on screen, front or rear for head-on views), and event. Omit if uncertain,
 including about time. Include direct visible evidence for the matching signal.
-For a flip trick catch use timing: catch_air if caught in air or catch_ground
-if first caught at ground contact. For touchdown use board_control: feet_bolts
-for both feet over their bolt sets or feet_center for both between them.
-For a straight ollie takeoff use body_alignment: shoulders_parallel or
-shoulders_open relative to deck. For first wheel contact use landing_control:
-both_on for both feet on deck, front_off or back_off for a visible step off.
-Do not infer events from the final landing or prior attempts. Use concrete,
-literal visual language in evidence: which foot stepped off, whether both feet
-stayed on the deck, the position of both feet relative to the bolts, shoulder
-alignment relative to the board, or whether the catch was in the air or at ground
-contact. Do not include suggestions, measurements or scores in evidence.
+Only use a catch for a flip trick and shoulder alignment for a straight ollie.
+Never infer first wheel contact from setup, later roll-away, outcome or prior attempts.
+For an event, use exactly ONE matching quality signal and copy its evidence
+sentence verbatim ONLY if the complete sentence is directly visible at that
+instant. If no exact match, omit the event. Never force a choice.
+Event | signal | evidence
+{chr(10).join(f"{key} | {EVENTS[key]} | {fact}" for key, fact in FACTS.items())}
+Do not include suggestions, measurements or scores in evidence.
 7. Include uncertainty_notes when visibility, angle, clip length, or board visibility limits confidence.
 8. Include processing_notes only when necessary and keep them factual.
 {em_block}

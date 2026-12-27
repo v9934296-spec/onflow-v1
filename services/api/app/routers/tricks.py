@@ -1,7 +1,7 @@
 """Read-only canonical trick registry (BE-005).
 
-The launch client must not keep a second catalog. This endpoint is the HTTP
-surface for ``app.services.trick_registry`` so trick identity stays one source.
+This endpoint and the bundled mobile snapshot share the same registry.
+Regenerate the snapshot with python -m scripts.trick_snapshot after edits.
 """
 
 from __future__ import annotations

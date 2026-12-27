@@ -62,7 +62,7 @@ export function FootagePlayer({
         style={{ width: "100%", height: "100%" }}
         contentFit="contain"
         nativeControls={nativeControls}
-        allowsFullscreen={false}
+        allowsFullscreen={nativeControls}
         allowsPictureInPicture={false}
       />
     </View>

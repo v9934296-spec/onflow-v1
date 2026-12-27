@@ -1,3 +1,5 @@
+import { media } from "./colors";
+
 /**
  * Design tokens — spacing, radii, borders, touch targets, motion.
  *
@@ -61,7 +63,7 @@ export const PRESS_SCALE_HARD = 0.94;
  */
 export const glow = {
   record: {
-    shadowColor: "#FF3B30",
+    shadowColor: media.recording,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.35,
     shadowRadius: 12,

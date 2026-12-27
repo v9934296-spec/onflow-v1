@@ -25,7 +25,7 @@ export function SegmentedSelector<T extends string>({
       style={{
         flexDirection: "row",
         borderWidth: border.hairline,
-        borderColor: color.hairline,
+        borderColor: color.hairlineHi, borderRadius: 10, overflow: "hidden",
       }}
     >
       {options.map((option, index) => {
@@ -47,7 +47,7 @@ export function SegmentedSelector<T extends string>({
                 justifyContent: "center",
                 paddingHorizontal: space.xs,
                 backgroundColor: selected
-                  ? color.neon
+                  ? color.orange
                   : pressed
                     ? color.surfaceAlt
                     : "transparent",

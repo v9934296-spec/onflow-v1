@@ -1,6 +1,5 @@
 import { Text, View } from "react-native";
 import { color, space, textStyle } from "../tokens";
-import { OnFlowMeta } from "./OnFlowMeta";
 
 /**
  * The read: what actually happened on this attempt, in plain language.
@@ -26,19 +25,21 @@ export function AttemptRead({
     <View style={{ gap: space.md }}>
       {headline || summary ? (
         <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
-          <OnFlowMeta items={["Read"]} tone="tertiary" />
-          {headline ? (
-            <Text style={{ ...textStyle.h2, color: color.textPrimary }}>{headline}</Text>
-          ) : null}
+          <Text accessibilityRole="header" style={{ ...textStyle.comparison, color: color.textPrimary }}>
+            <Text style={{ color: color.orange }}>◎ </Text>What’s happening
+          </Text>
+          {headline ? <Text style={{ ...textStyle.evidence, color: color.alum }}>{headline}</Text> : null}
           {summary ? (
-            <Text style={{ ...textStyle.bodyLg, color: color.textSecondary }}>{summary}</Text>
+            <Text style={{ ...textStyle.instruction, color: color.textPrimary }}>{summary}</Text>
           ) : null}
         </View>
       ) : null}
       {cue ? (
         <View style={{ paddingHorizontal: space.lg, gap: space.sm }}>
-          <OnFlowMeta items={["Work on"]} tone="neon" />
-          <Text style={{ ...textStyle.bodyLg, color: color.textPrimary }}>{cue}</Text>
+          <Text accessibilityRole="header" style={{ ...textStyle.comparison, color: color.textPrimary }}>
+            <Text style={{ color: color.orange }}>◎ </Text>The fix
+          </Text>
+          <Text style={{ ...textStyle.instruction, color: color.textPrimary }}>{cue}</Text>
         </View>
       ) : null}
     </View>

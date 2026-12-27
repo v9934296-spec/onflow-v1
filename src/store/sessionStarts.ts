@@ -23,7 +23,18 @@ export function queueStart(owner: string, session: SkateSession) {
 }
 
 /** All retries use the exact UUID and start time assigned on the phone. */
-export async function ensureStarted(owner: string, id: string) {
+const starts = new Map<string, ReturnType<typeof sendStart>>();
+
+export function ensureStarted(owner: string, id: string) {
+  const key = JSON.stringify([owner, id]);
+  const pending = starts.get(key);
+  if (pending) return pending;
+  const request = sendStart(owner, id).finally(() => starts.delete(key));
+  starts.set(key, request);
+  return request;
+}
+
+async function sendStart(owner: string, id: string) {
   if (useAuthStore.getState().userId !== owner) return fail({ kind: "cancelled" });
   const session = pendingStarts(owner).find((row) => row.id === id);
   if (!session) return ok(null);
