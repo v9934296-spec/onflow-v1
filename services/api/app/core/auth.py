@@ -61,6 +61,30 @@ def issue_sse_access_token(user_id: str, *, ttl_seconds: int = 300) -> str:
     return jwt.encode(payload, secret, algorithm="HS256")
 
 
+def _active_user(db, user_id: str, *, allow_missing_dev: bool = False):
+    """Reject revoked/deleted identities even when the token signature is valid."""
+    row = db.get_user(user_id)
+    if (row is None and not allow_missing_dev) or (
+        row is not None and (row.pending_deletion_at is not None or row.hard_deleted_at is not None)
+    ):
+        raise HTTPException(status_code=401, detail="Session revoked — sign in again.")
+    return row
+
+
+def _validate_issued_at(row, payload: dict) -> None:
+    if row is None or row.tokens_invalidated_at is None:
+        return
+    inv = row.tokens_invalidated_at
+    if inv.tzinfo is None:
+        inv = inv.replace(tzinfo=timezone.utc)
+    try:
+        issued = datetime.fromtimestamp(float(payload["iat"]), tz=timezone.utc)
+    except (KeyError, ValueError, TypeError, OverflowError, OSError):
+        raise HTTPException(status_code=401, detail="Session revoked — sign in again.") from None
+    if issued <= inv:
+        raise HTTPException(status_code=401, detail="Session revoked — sign in again.")
+
+
 def resolve_sse_query_token(request: Request, token: str) -> str:
     """Accept only short-lived SSE tickets in the query string — never session JWTs."""
     settings = get_settings()
@@ -69,15 +93,19 @@ def resolve_sse_query_token(request: Request, token: str) -> str:
         raise HTTPException(status_code=401, detail="Missing SSE stream ticket.")
 
     if cleaned.startswith("dev-sse:"):
-        if settings.is_production_or_staging:
+        if settings.is_production_or_staging or settings.jwt_secret.strip():
             raise HTTPException(status_code=401, detail="Invalid SSE stream ticket.")
-        return cleaned[len("dev-sse:") :]
+        uid = cleaned[len("dev-sse:") :]
+        if not uid:
+            raise HTTPException(status_code=401, detail="Invalid SSE stream ticket.")
+        _active_user(request.app.state.db, uid, allow_missing_dev=True)
+        return uid
 
     secret = settings.jwt_secret.strip()
     if not secret:
         raise HTTPException(status_code=401, detail="Invalid SSE stream ticket.")
     try:
-        payload = jwt.decode(cleaned, secret, algorithms=["HS256"])
+        payload = jwt.decode(cleaned, secret, algorithms=["HS256"], options={"require": ["sub", "iat", "exp"]})
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="SSE stream ticket expired.")
     except jwt.InvalidTokenError:
@@ -91,9 +119,8 @@ def resolve_sse_query_token(request: Request, token: str) -> str:
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid SSE stream ticket.")
     uid = str(user_id)
-    row = request.app.state.db.get_user(uid)
-    if row and row.tokens_invalidated_at is not None:
-        raise HTTPException(status_code=401, detail="Session revoked — sign in again.")
+    row = _active_user(request.app.state.db, uid)
+    _validate_issued_at(row, payload)
     return uid
 
 
@@ -115,7 +142,7 @@ def resolve_user_id_from_token(request: Request, token: str) -> str:
 
     if secret:
         try:
-            payload = jwt.decode(cleaned, secret, algorithms=["HS256"])
+            payload = jwt.decode(cleaned, secret, algorithms=["HS256"], options={"require": ["sub", "iat", "exp"]})
             if payload.get("purpose") == "sse":
                 raise HTTPException(
                     status_code=401,
@@ -125,23 +152,8 @@ def resolve_user_id_from_token(request: Request, token: str) -> str:
             if not user_id:
                 raise HTTPException(status_code=401, detail="Invalid token payload.")
             uid = str(user_id)
-            row = db.get_user(uid)
-            if row and row.tokens_invalidated_at is not None:
-                inv = row.tokens_invalidated_at
-                if inv.tzinfo is None:
-                    inv = inv.replace(tzinfo=timezone.utc)
-                iat = payload.get("iat")
-                if iat is None:
-                    raise HTTPException(
-                        status_code=401,
-                        detail="Session revoked — sign in again.",
-                    )
-                issued = datetime.fromtimestamp(float(iat), tz=timezone.utc)
-                if issued < inv:
-                    raise HTTPException(
-                        status_code=401,
-                        detail="Session revoked — sign in again.",
-                    )
+            row = _active_user(db, uid)
+            _validate_issued_at(row, payload)
             return uid
         except jwt.ExpiredSignatureError:
             raise HTTPException(status_code=401, detail="Token expired.")
@@ -149,11 +161,12 @@ def resolve_user_id_from_token(request: Request, token: str) -> str:
             raise HTTPException(status_code=401, detail="Invalid token.")
 
     if cleaned.startswith("dev:"):
-        if settings.is_production_or_staging:
+        if settings.is_production_or_staging or secret or not cleaned[4:]:
             raise HTTPException(
                 status_code=401,
                 detail="Invalid or unknown session. Sign in again from the app.",
             )
+        _active_user(db, cleaned[4:], allow_missing_dev=True)
         return cleaned[4:]
 
     raise HTTPException(
@@ -197,27 +210,10 @@ def get_current_user_sse(
 
 def bearer_identity_for_rate_limit(request: Request) -> str | None:
     """Stable user id from Bearer token for rate-limit keys (no HTTP errors)."""
-    settings = get_settings()
     auth = request.headers.get("authorization") or ""
     if not auth.lower().startswith("bearer "):
         return None
-    token = auth[7:].strip()
-    if not token:
+    try:
+        return resolve_user_id_from_token(request, auth[7:].strip())
+    except HTTPException:
         return None
-    db = request.app.state.db
-    uid = db.validate_token(token)
-    if uid:
-        return uid
-    secret = settings.jwt_secret.strip()
-    if secret:
-        try:
-            payload = jwt.decode(token, secret, algorithms=["HS256"])
-            sub = payload.get("sub")
-            return str(sub) if sub else None
-        except jwt.InvalidTokenError:
-            return None
-    if token.startswith("dev:"):
-        if settings.is_production:
-            return None
-        return token[4:]
-    return None

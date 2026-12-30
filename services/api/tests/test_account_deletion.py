@@ -25,7 +25,7 @@ def test_delete_account_202_and_session_invalidated(
     assert r2.status_code == 401
 
 
-def test_delete_account_idempotent_with_dev_bearer(
+def test_deleted_account_revokes_dev_bearer(
     client: TestClient, auth_headers: dict[str, str]
 ) -> None:
     uid = client.get("/api/v1/account/me", headers=auth_headers).json()["user_id"]
@@ -33,7 +33,7 @@ def test_delete_account_idempotent_with_dev_bearer(
     r1 = client.delete("/api/v1/account", headers=dev)
     assert r1.status_code == 202
     r2 = client.delete("/api/v1/account", headers=dev)
-    assert r2.status_code == 202
+    assert r2.status_code == 401
 
 
 def test_delete_account_invalidates_jwt(
@@ -224,3 +224,62 @@ def test_queue_outage_replays_pending_video_after_account_revocation(client, aut
     assert asyncio.run(replay_media_cleanup({})) == 1
     assert not dest.exists()
     assert asyncio.run(replay_media_cleanup({})) == 0
+
+
+@pytest.mark.parametrize("state", ["missing", "pending", "hard_deleted"])
+def test_revoked_accounts_cannot_use_signed_tokens(
+    client: TestClient, auth_headers, monkeypatch, state
+) -> None:
+    from datetime import datetime, timezone
+    from sqlmodel import Session
+    from app.core.auth import issue_sse_access_token
+    from app.core.config import get_settings
+    from app.core.database import get_engine
+    from app.models import UserModel
+
+    uid = client.get("/api/v1/account/me", headers=auth_headers).json()["user_id"]
+    monkeypatch.setenv("ONFLOW_JWT_SECRET", "k" * 32)
+    get_settings.cache_clear()
+    if state == "missing":
+        # A signature is not proof of a live account.
+        uid = "nonexistent-account"
+    else:
+        with Session(get_engine()) as db:
+            user = db.get(UserModel, uid)
+            if state == "pending":
+                user.pending_deletion_at = datetime.now(timezone.utc)
+            else:
+                user.hard_deleted_at = datetime.now(timezone.utc)
+            db.commit()
+    token = issue_onflow_access_token(uid)
+    ticket = issue_sse_access_token(uid)
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/v1/account/quota", headers=headers).status_code == 401
+    assert client.get("/api/v1/feed/stream", params={"token": ticket}).status_code == 401
+    if state != "missing":
+        assert client.get("/api/v1/account/quota", headers=auth_headers).status_code == 401
+
+
+def test_orphan_session_rejected_even_if_session_record_still_exists(client):
+    from sqlmodel import Session
+    from app.core.database import get_engine
+    from app.models import SessionModel
+
+    token = "orphan-session-token"
+    with Session(get_engine()) as db:
+        db.add(SessionModel(token=token, user_id="orphan-user"))
+        db.commit()
+    assert client.get("/api/v1/account/quota", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def test_late_worker_cannot_recreate_progression_stats(client, auth_headers):
+    from sqlmodel import Session, select
+    from app.core.database import get_engine
+    from app.models import TrickStatModel
+    from app.services.clip_worker import _record_trick_stat
+
+    uid = client.get("/api/v1/account/me", headers=auth_headers).json()["user_id"]
+    assert client.delete("/api/v1/account", headers=auth_headers).status_code == 202
+    _record_trick_stat("job-after-delete", uid, "ollie", {"tricks": ["ollie"]}, {"landed": "yes"})
+    with Session(get_engine()) as db:
+        assert not db.exec(select(TrickStatModel).where(TrickStatModel.user_id == uid)).all()

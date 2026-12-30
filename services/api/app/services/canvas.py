@@ -9,6 +9,7 @@ import cv2
 
 from app.schemas.canvas import EVENTS, FrameObservation, Observation, supports_event
 from app.services.clip_upload import as_utc
+from app.services.video_first_pass import decoded_timestamp_ms
 
 
 def retention_allowed(user: Any, submitted: datetime) -> bool:
@@ -41,19 +42,40 @@ def verify_frame(path: str, result: dict[str, Any], event: Observation | None) -
         return None
     cap = cv2.VideoCapture(path)
     try:
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
-        if not (math.isfinite(fps) and fps > 0 and math.isfinite(count)
-                and event.at_ms < min(count / fps, q["duration_seconds"]) * 1000):
+        duration = q.get("duration_seconds")
+        if not (isinstance(duration, (int, float)) and math.isfinite(duration)
+                and duration > 0 and event.at_ms <= duration * 1000):
             return None
-        if not cap.set(cv2.CAP_PROP_POS_MSEC, event.at_ms):
+        if not cap.isOpened() or not cap.set(cv2.CAP_PROP_POS_MSEC, event.at_ms):
             return None
+        # Seeking by time may land at the wrong frame on VFR files. Check
+        # decoded presentation positions, never estimate from frame index/FPS.
+        # A following timestamp also rules out backends returning constant 0.
         ok, frame = cap.read()
-        if not ok or frame is None or not abs(cap.get(cv2.CAP_PROP_POS_MSEC) - event.at_ms) <= 1000 / fps:
+        actual_ms = decoded_timestamp_ms(cap) if ok and frame is not None else None
+        if actual_ms is None or frame is None:
             return None
-        height, width = frame.shape[:2]
-        with open(path, "rb") as video:
-            source = hashlib.file_digest(video, "sha256").hexdigest()
-        return FrameObservation(**event.model_dump(), width=width, height=height, source=source).model_dump()
+        for _ in range(6):
+            ok, next_frame = cap.read()
+            next_ms = decoded_timestamp_ms(cap) if ok and next_frame is not None else None
+            if next_ms is None or next_ms <= actual_ms:
+                return None
+            if abs(actual_ms - event.at_ms) <= min(50.0, next_ms - actual_ms):
+                actual_time = round(actual_ms)
+                if not 0 <= actual_time < 30000:
+                    return None
+                height, width = frame.shape[:2]
+                with open(path, "rb") as video:
+                    source = hashlib.file_digest(video, "sha256").hexdigest()
+                # The event semantics are provider observations; only the
+                # decoded frame position and dimensions have been verified.
+                return FrameObservation(
+                    **{**event.model_dump(), "at_ms": actual_time},
+                    width=width, height=height, source=source,
+                ).model_dump()
+            if actual_ms >= event.at_ms:
+                return None
+            frame, actual_ms = next_frame, next_ms
+        return None
     finally:
         cap.release()

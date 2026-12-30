@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setTokenProvider } from "../../api/client";
-import { requestAccountDeletion, requestAccountExport, loadActivity, stopClipRetention } from "../accountActions";
+import { requestAppleDeletion, requestAccountDeletion, requestAccountExport, loadActivity, stopClipRetention } from "../accountActions";
 
 const auth = vi.hoisted(() => ({ userId: "owner", signOut: vi.fn() }));
 const purge = vi.hoisted(() => vi.fn());
+const appleSignIn = vi.hoisted(() => vi.fn());
+vi.mock("expo-apple-authentication", () => ({ signInAsync: appleSignIn }));
 vi.mock("../authStore", () => ({ useAuthStore: { getState: () => auth } }));
 vi.mock("../outbox", () => ({ purgeOutboxForUser: purge }));
 vi.mock("../../api/config", () => ({
@@ -64,4 +66,33 @@ it("only reports a confirmed retention opt-out for the active account", async ()
     expect.objectContaining({ method: "POST", body: '{"consent":false}' }));
   send.mockImplementationOnce(async () => Response.json({ clip_retention_consent: true }));
   expect(await stopClipRetention("owner")).toBe(false);
+});
+
+describe("Apple account deletion", () => {
+  it("does not send deletion or purge data after Apple cancellation", async () => {
+    appleSignIn.mockRejectedValueOnce({ code: "ERR_REQUEST_CANCELED" });
+    const send = vi.fn();
+    vi.stubGlobal("fetch", send);
+    const result = await requestAppleDeletion("owner");
+    expect(result).toEqual({ ok: false, error: { kind: "cancelled", code: "apple_cancelled" } });
+    expect(send).not.toHaveBeenCalled();
+    expect(purge).not.toHaveBeenCalled();
+  });
+  it("submits fresh code only to the Apple deletion route, then cleans local data", async () => {
+    appleSignIn.mockResolvedValueOnce({ authorizationCode: "one-use-code" });
+    const send = vi.fn(async () => new Response('{"status":"queued"}', { status: 202 }));
+    vi.stubGlobal("fetch", send);
+    expect((await requestAppleDeletion("owner")).ok).toBe(true);
+    expect(send).toHaveBeenCalledWith(expect.stringContaining("/account/apple-deletion"),
+      expect.objectContaining({ method: "POST", body: '{"authorization_code":"one-use-code"}' }));
+    expect(purge).toHaveBeenCalledWith("owner");
+  });
+  it("does not silently fall back to the destructive legacy route", async () => {
+    appleSignIn.mockResolvedValueOnce({ authorizationCode: "one-use-code" });
+    const send = vi.fn(async () => Response.json({ detail: "apple_revocation_unconfigured" }, { status: 503 }));
+    vi.stubGlobal("fetch", send);
+    expect((await requestAppleDeletion("owner")).ok).toBe(false);
+    expect(send).toHaveBeenCalledOnce();
+    expect(purge).not.toHaveBeenCalled();
+  });
 });

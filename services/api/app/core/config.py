@@ -2,7 +2,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.gemini_config import GeminiNotConfiguredError, get_gemini_api_key
@@ -74,6 +74,11 @@ class Settings(BaseSettings):
     google_client_ids: str = ""
     # Apple Sign In bundle id (aud claim); Railway: ONFLOW_APPLE_BUNDLE_ID
     apple_bundle_id: str = "com.onflow.lite"
+    # Separate server-side Sign in with Apple key and queue encryption key.
+    apple_team_id: str = ""
+    apple_key_id: str = ""
+    apple_private_key: SecretStr = SecretStr("")
+    apple_revocation_key: SecretStr = SecretStr("")
 
     # Comma-separated operator emails auto-promoted to users.is_admin on sign-in.
     # Required in production/staging; admin routes check users.is_admin (see app/deps/admin.py).
@@ -153,8 +158,11 @@ class Settings(BaseSettings):
     gemini_model_free: str = "gemini-2.5-flash"
     gemini_model_pro: str = "gemini-2.5-flash"
     gemini_inline_max_bytes: int = 20 * 1024 * 1024
-    # Daily Gemini spend ceiling (USD). 0 = disabled. Enforced via gemini_spend_daily table.
-    gemini_daily_spend_cap_usd: float = 0.0
+    # Daily estimated Gemini attempt budget (USD). 0 = explicitly disabled.
+    gemini_daily_spend_cap_usd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    # Positive override may raise per-attempt allowances; required for unknown
+    # model IDs when spend protection is enabled.
+    gemini_spend_reservation_cents: int = Field(default=0, ge=0)
 
     # Legacy Twelve Labs settings are inert; no worker path invokes Pegasus.
     twelvelabs_api_key: str = ""

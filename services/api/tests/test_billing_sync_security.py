@@ -53,12 +53,12 @@ def test_sync_links_rc_customer_without_changing_tier(authed_client: TestClient)
 
     resp = authed_client.post(
         "/api/v1/billing/sync",
-        json={"has_pro": True, "rc_app_user_id": "rc-customer-xyz"},
+        json={"has_pro": True, "rc_app_user_id": "test-user-001"},
     )
     assert resp.status_code == 200, resp.text
 
     # RC id is linked (so future webhooks resolve this user) but tier stays free.
-    assert db.get_user_by_rc_customer("rc-customer-xyz") == "test-user-001"
+    assert db.get_user_by_rc_customer("test-user-001") == "test-user-001"
     assert db.get_user_tier("test-user-001") == "free"
     assert resp.json()["tier"] == "free"
 
@@ -66,18 +66,62 @@ def test_sync_links_rc_customer_without_changing_tier(authed_client: TestClient)
 def test_sync_never_overwrites_a_concurrent_webhook(authed_client: TestClient, monkeypatch) -> None:
     _seed_free_user(authed_client)
     db = authed_client.app.state.db
-    lookup = db.get_user_by_rc_customer
+    link = db.link_rc_customer
 
-    def webhook_during_lookup(customer_id: str):
+    def webhook_before_link(user_id: str, customer_id: str):
         db.set_user_tier("test-user-001", "pro")
-        return lookup(customer_id)
+        return link(user_id, customer_id)
 
-    monkeypatch.setattr(db, "get_user_by_rc_customer", webhook_during_lookup)
+    monkeypatch.setattr(db, "link_rc_customer", webhook_before_link)
     response = authed_client.post(
         "/api/v1/billing/sync",
-        json={"has_pro": False, "rc_app_user_id": "rc-customer-xyz"},
+        json={"has_pro": False, "rc_app_user_id": "test-user-001"},
     )
     assert response.status_code == 200
     assert response.json()["tier"] == "pro"
     assert db.get_user_tier("test-user-001") == "pro"
-    assert lookup("rc-customer-xyz") == "test-user-001"
+    assert db.get_user_by_rc_customer("test-user-001") == "test-user-001"
+
+
+def test_client_cannot_claim_unlinked_other_account(authed_client: TestClient) -> None:
+    _seed_free_user(authed_client)
+    _seed_free_user(authed_client, "victim")
+    db = authed_client.app.state.db
+    response = authed_client.post(
+        "/api/v1/billing/sync",
+        json={"has_pro": True, "rc_app_user_id": "victim"},
+    )
+    assert response.status_code == 409
+    assert db.get_user_by_rc_customer("victim") is None
+    assert db.get_user("test-user-001").rc_customer_id is None
+    assert db.get_user_tier("test-user-001") == "free"
+
+
+def test_client_cannot_claim_unknown_customer_or_anonymous_id(authed_client: TestClient) -> None:
+    _seed_free_user(authed_client)
+    db = authed_client.app.state.db
+    for rc_id in ("unclaimed", "$RCAnonymousID:fake"):
+        response = authed_client.post(
+            "/api/v1/billing/sync", json={"has_pro": True, "rc_app_user_id": rc_id},
+        )
+        assert response.status_code == 409
+        assert db.get_user_by_rc_customer(rc_id) is None
+
+
+def test_conflicting_legacy_link_cannot_be_stolen(authed_client: TestClient) -> None:
+    _seed_free_user(authed_client)
+    _seed_free_user(authed_client, "legacy-claimant")
+    db = authed_client.app.state.db
+    with db._sf() as session:
+        from app.models import UserModel
+        claimant = session.get(UserModel, "legacy-claimant")
+        claimant.rc_customer_id = "test-user-001"
+        session.add(claimant)
+        session.commit()
+    response = authed_client.post(
+        "/api/v1/billing/sync",
+        json={"has_pro": True, "rc_app_user_id": "test-user-001"},
+    )
+    assert response.status_code == 409
+    assert db.get_user_by_rc_customer("test-user-001") == "legacy-claimant"
+    assert db.get_user("test-user-001").rc_customer_id is None

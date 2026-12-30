@@ -2,6 +2,7 @@
 JSON Schema for Gemini enrichment only (`GenerateContentConfig.response_schema`).
 
 Main clip analysis schema lives inline in `gemini_clip_analyzer.py`.
+Use the SDK Schema nullable flag (google-genai 1.42 rejects union type arrays).
 """
 
 from __future__ import annotations
@@ -19,14 +20,14 @@ ENRICHMENT_RESPONSE_JSON_SCHEMA: dict[str, Any] = {
         "coaching": {
             "type": "object",
             "properties": {
-                "body_position": {"type": ["string", "null"]},
-                "foot_placement": {"type": ["string", "null"]},
-                "timing": {"type": ["string", "null"]},
-                "board_control": {"type": ["string", "null"]},
-                "commitment": {"type": ["string", "null"]},
-                "balance": {"type": ["string", "null"]},
-                "style_notes": {"type": ["string", "null"]},
-                "improvement_drill": {"type": ["string", "null"]},
+                "body_position": {"type": "string", "nullable": True},
+                "foot_placement": {"type": "string", "nullable": True},
+                "timing": {"type": "string", "nullable": True},
+                "board_control": {"type": "string", "nullable": True},
+                "commitment": {"type": "string", "nullable": True},
+                "balance": {"type": "string", "nullable": True},
+                "style_notes": {"type": "string", "nullable": True},
+                "improvement_drill": {"type": "string", "nullable": True},
             },
             "required": [
                 "body_position",

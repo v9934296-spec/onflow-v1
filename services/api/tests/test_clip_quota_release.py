@@ -355,7 +355,10 @@ def test_released_bonus_credit_is_returned_to_the_user(
     clip_id = _submit(client, headers)
     charged = client.app.state.repo.get(clip_id)
     assert charged is not None
-    assert charged.quota_source == "bonus", charged.quota_source
+    # In-process workers can complete and refund before this read. Both
+    # states prove the candidate was charged to the bonus pool; the final
+    # assertions below still require the correct refund and balance.
+    assert charged.quota_source in {"bonus", "bonus_refunded"}, charged.quota_source
 
     wait_for_terminal_job(client, clip_id, headers)
 

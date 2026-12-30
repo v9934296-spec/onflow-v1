@@ -96,6 +96,20 @@ def _verify_webhook_auth(request: Request) -> None:
         raise HTTPException(status_code=401, detail="Invalid webhook authorization.")
 
 
+def _environment_mismatch(event: dict, settings) -> bool:
+    """A deployed database must contain only one Store environment's billing state.
+
+    TestFlight receipts are SANDBOX, not production. Ignore an explicitly wrong
+    environment before mutating anything or claiming its event ID. Some lifecycle
+    events (notably TRANSFER) may omit environment; those need explicit handling.
+    """
+    if not settings.is_production_or_staging:
+        return False
+    expected = "PRODUCTION" if settings.is_production else "SANDBOX"
+    actual = event.get("environment")
+    return actual in ("PRODUCTION", "SANDBOX") and actual != expected
+
+
 def _reup_product_ids(settings) -> set[str]:
     out: set[str] = {settings.rc_product_reup_pack.strip()}
     for x in (settings.rc_legacy_bonus_product_ids or "").split(","):
@@ -182,8 +196,20 @@ async def revenuecat_webhook(request: Request) -> dict:
             event_type,
         )
         return {"ok": True, "action": "ignored_missing_event_id"}
+    settings = get_settings()
+    if _environment_mismatch(event, settings):
+        logger.info("RevenueCat webhook ignored: wrong Store environment type=%s", event_type)
+        return {"ok": True, "action": "ignored_wrong_environment"}
     if event_type == "TRANSFER":
         _raise_transfer_reconciliation_required(event)
+    if settings.is_production_or_staging and event.get("environment") not in ("PRODUCTION", "SANDBOX"):
+        if event_type in (_PRO_EVENTS | _FREE_EVENTS | {"CANCELLATION"}):
+            # Paid events require an explicit Store environment; do not
+            # acknowledge or deduplicate malformed deliveries.
+            raise HTTPException(status_code=400, detail="RevenueCat Store environment is missing or invalid.")
+        # TEST and user/alias events may not have a Store environment and
+        # cannot mutate billing state. Do not claim their IDs.
+        return {"ok": True, "action": "ignored_missing_environment"}
     if not rc_app_user_id:
         return {"ok": True, "action": "ignored_missing_fields"}
 
@@ -195,7 +221,6 @@ async def revenuecat_webhook(request: Request) -> dict:
         )
 
     candidate_user_ids = _identity_candidates(event, rc_app_user_id)
-    settings = get_settings()
     reup_ids = _reup_product_ids(settings)
     pack_sizes = {pid: 3 for pid in reup_ids}
     pack_sizes.update({settings.rc_product_reup_6.strip(): 6, settings.rc_product_reup_12.strip(): 12})
@@ -247,6 +272,16 @@ async def revenuecat_webhook(request: Request) -> dict:
         }
 
     if product_id in pack_sizes:
+        if event_type == "CANCELLATION":
+            # RevenueCat also sends CANCELLATION when a non-renewing purchase
+            # is refunded. Existing pooled credits have no purchase ledger;
+            # blindly subtracting a pack can remove unrelated paid credits.
+            # Surface this event and keep it replayable pending reconciliation.
+            logger.error("RevenueCat Re-Up cancellation needs reconciliation event_id=%s", event_id)
+            raise HTTPException(
+                status_code=503,
+                detail="RevenueCat Re-Up cancellation requires purchase credit reconciliation; retry this webhook.",
+            )
         return {"ok": True, "action": "ignored_non_purchase_pack_event"}
 
     entitlement_active: bool | None = None

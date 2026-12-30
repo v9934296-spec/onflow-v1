@@ -22,6 +22,20 @@ jobs:
 
   api:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: onflow_test
+          POSTGRES_PASSWORD: onflow_test
+          POSTGRES_DB: onflow_spend_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U onflow_test -d onflow_spend_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: services/api
@@ -34,3 +48,27 @@ jobs:
           cache-dependency-path: services/api/requirements.txt
       - run: pip install -r requirements.txt
       - run: python -m pytest tests -q
+
+      - name: Verify complete PostgreSQL migration chain
+        env:
+          ONFLOW_DATABASE_URL: postgresql://onflow_test:onflow_test@127.0.0.1:5432/onflow_migration_test
+        run: |
+          python - <<'PYTHON'
+          import psycopg2
+          conn = psycopg2.connect("postgresql://onflow_test:onflow_test@127.0.0.1:5432/onflow_spend_test")
+          conn.autocommit = True
+          with conn.cursor() as cursor:
+              cursor.execute("CREATE DATABASE onflow_migration_test")
+          conn.close()
+          PYTHON
+          python -m alembic upgrade 20261220_clip_direction
+          python -m alembic upgrade head
+          python -m alembic current --check-heads
+      - name: Verify concurrent spend limits and RevenueCat migration on PostgreSQL
+        env:
+          ONFLOW_SPEND_TEST_POSTGRES_URL: postgresql://onflow_test:onflow_test@127.0.0.1:5432/onflow_spend_test
+          ONFLOW_MIGRATION_TEST_POSTGRES_URL: postgresql://onflow_test:onflow_test@127.0.0.1:5432/onflow_migration_test
+          ONFLOW_GEMINI_API_KEY: ""
+          GEMINI_API_KEY: ""
+          GEMINI_REGRESSION_ENABLED: "0"
+        run: python -m pytest tests/test_gemini_spend_cap.py tests/test_rc_identity_migration.py -q

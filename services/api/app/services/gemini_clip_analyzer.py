@@ -23,6 +23,7 @@ from app.services.gemini_analysis_parse import (
 )
 from app.services.gemini_output_quality import UsefulnessRejected, validate_usefulness
 from app.services.gemini_pipeline_error import GeminiPipelineError
+from app.services.gemini_spend_cap import reserve_gemini_call, reconcile_gemini_usage
 from app.services.gemini_prompt import (
     ClipAnalysisMetadata,
     GeminiPromptPack,
@@ -260,6 +261,7 @@ async def _generate_once(
     temperature: float,
     max_output_tokens: int,
     job_id: str,
+    settings: Settings | None = None,
 ) -> str:
     file_size = os.path.getsize(file_path)
     mime_type = _guess_mime(file_path)
@@ -280,19 +282,19 @@ async def _generate_once(
             file_data=types.FileData(file_uri=ready.uri, mime_type=ready.mime_type or mime_type),
         )
 
-    response = await client.aio.models.generate_content(
-        model=model,
-        contents=types.Content(
-            parts=[video_part, types.Part.from_text(text=pack.user_prompt)],
-        ),
-        config=types.GenerateContentConfig(
-            system_instruction=pack.system_prompt,
-            temperature=temperature,
-            max_output_tokens=max_output_tokens,
-            response_mime_type="application/json",
-            response_schema=_GEMINI_CLIP_RESPONSE_JSON_SCHEMA,
-        ),
+    config = types.GenerateContentConfig(
+        system_instruction=pack.system_prompt,
+        temperature=temperature,
+        max_output_tokens=max_output_tokens,
+        response_mime_type="application/json",
+        response_schema=_GEMINI_CLIP_RESPONSE_JSON_SCHEMA,
     )
+    contents = types.Content(parts=[video_part, types.Part.from_text(text=pack.user_prompt)])
+    reservation = await asyncio.to_thread(reserve_gemini_call, model, settings=settings)
+    response = await client.aio.models.generate_content(
+        model=model, contents=contents, config=config,
+    )
+    await asyncio.to_thread(reconcile_gemini_usage, reservation, response)
     return _extract_text_from_response(response, job_id=job_id, model=model)
 
 
@@ -338,7 +340,11 @@ async def analyze_clip_with_gemini(
         os.path.basename(video_path),
     )
 
-    client = genai.Client(api_key=cfg.gemini_api_key)
+    # Retry only at application level so every generate attempt is budgeted.
+    client = genai.Client(
+        api_key=cfg.gemini_api_key,
+        http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
+    )
     last_exc: BaseException | None = None
     attempts = max_retries + 1
 
@@ -353,6 +359,7 @@ async def analyze_clip_with_gemini(
                     temperature=cfg.gemini_temperature,
                     max_output_tokens=cfg.gemini_max_output_tokens,
                     job_id=job_id,
+                    settings=cfg,
                 )
 
             raw_text = await asyncio.wait_for(_call(), timeout=timeout_s)

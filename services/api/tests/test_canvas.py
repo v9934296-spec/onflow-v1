@@ -53,21 +53,27 @@ def test_decodes_actual_frame_and_abstains_on_missing_evidence(tmp_path, sample_
     assert not verify_frame(str(path), result, event)
 
 
-def test_no_provider_cost_or_final_charge_for_unusable_video(client, monkeypatch):
+@pytest.mark.parametrize("incomplete", [False, True])
+def test_no_provider_cost_or_final_charge_for_unusable_video(client, monkeypatch, incomplete):
     from app.services import clip_worker
     from tests.test_analysis_providers_disabled import _free_user, _initiate
     from tests.conftest import wait_for_terminal_job
     from tests.test_clip_quota_release import READABLE_FIRST_PASS
 
     user, headers = _free_user(client, "video-check@onflow.test")
-    monkeypatch.setattr(clip_worker, "analyze_video_first_pass",
-                        lambda *a, **kw: {**READABLE_FIRST_PASS, "motion_detected": False})
+    monkeypatch.setattr(
+        clip_worker, "analyze_video_first_pass",
+        lambda *a, **kw: {**READABLE_FIRST_PASS, "motion_detected": incomplete,
+                          "coverage_complete": not incomplete},
+    )
     called = []
     monkeypatch.setattr(clip_worker, "analyze_clip_with_gemini", lambda *a, **kw: called.append(1))
     clip = _initiate(client, headers)["clip_id"]
     assert client.post(f"/api/v1/clips/{clip}/complete-upload", headers=headers).status_code == 200
     result = wait_for_terminal_job(client, clip, headers)["result"]
     assert not called and result["review_readiness"] == "insufficient"
+    if incomplete:
+        assert "full clip" in result["review_summary"]
     assert not result.get("frame_observation") and not result.get("best_cue")
     assert client.app.state.repo.count_monthly_free_jobs(user) == 0
 
@@ -117,3 +123,24 @@ def test_worker_roundtrip_keeps_verified_event_and_one_job(
         assert not result["quality_signals"]["mechanics_dimensions"]
     assert client.post(complete, headers=auth_headers).status_code == 409
     assert calls == [1]
+
+
+def test_frame_verification_rejects_unsupported_timestamp_backend(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    import cv2
+    import numpy as np
+
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"not-a-real-video")
+    result = dict(review_readiness="usable", quality_signals=dict(
+        duration_seconds=2, motion_detected=True, video_readable=True,
+        mechanics_dimensions=[dict(name="landing_control", evidence="Both feet are on the deck at first contact.")]))
+    event = Observation(event="both_on", view="rear", at_ms=0)
+    cap = Mock()
+    cap.isOpened.return_value = True
+    cap.set.return_value = True
+    cap.get.return_value = 0  # backend with no usable timestamps
+    cap.read.return_value = (True, np.zeros((90,160,3), dtype=np.uint8))
+    monkeypatch.setattr(cv2, "VideoCapture", lambda path: cap)
+    assert verify_frame(str(path), result, event) is None
+    cap.release.assert_called_once()

@@ -75,6 +75,7 @@ def create_db_tables() -> None:
         FeedEventModel,
         LineAttemptModel,
         MilestoneModel,
+        PendingAppleRevocation,
         RcWebhookDedupModel,
         SessionAttemptModel,
         SessionModel,

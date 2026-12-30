@@ -14,6 +14,11 @@ import structlog
 from google import genai
 from google.genai import types
 
+from app.services.gemini_spend_cap import (
+    GeminiSpendProtectionError,
+    reconcile_gemini_usage,
+    reserve_gemini_call,
+)
 from app.services.gemini_structured_schemas import ENRICHMENT_RESPONSE_JSON_SCHEMA
 from app.services.landing_status import normalize_landed_signal
 
@@ -73,6 +78,8 @@ async def _call_with_ceiling(
     for attempt in range(1, max_attempts + 1):
         try:
             return await asyncio.wait_for(operation(), timeout=timeout_seconds)
+        except GeminiSpendProtectionError:
+            raise  # budget denial is not a transient provider error
         except asyncio.TimeoutError as exc:
             last_error = exc
             logger.warning(
@@ -196,7 +203,11 @@ class GeminiReviewer:
             raise ValueError("Gemini API key is required. Set ONFLOW_GEMINI_API_KEY.")
         if not (model or "").strip():
             raise ValueError("Gemini model is required — use resolve_gemini_model_for_tier from callers.")
-        self._client = genai.Client(api_key=api_key)
+        # Retry only inside _call_with_ceiling, with one reservation per attempt.
+        self._client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
+        )
         self._model = model
         self._inline_max_bytes = inline_max_bytes
 
@@ -247,20 +258,22 @@ class GeminiReviewer:
                 video_metadata=types.VideoMetadata(fps=10),
             )
 
+        config = types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT,
+            temperature=0.25,
+            max_output_tokens=MAX_OUTPUT_TOKENS,
+            response_mime_type="application/json",
+            response_schema=ENRICHMENT_RESPONSE_JSON_SCHEMA,
+        )
+        contents = types.Content(parts=[video_part, types.Part.from_text(text=user_prompt)])
+
         async def _generate() -> Any:
-            return await self._client.aio.models.generate_content(
-                model=self._model,
-                contents=types.Content(
-                    parts=[video_part, types.Part.from_text(text=user_prompt)],
-                ),
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
-                    temperature=0.25,
-                    max_output_tokens=MAX_OUTPUT_TOKENS,
-                    response_mime_type="application/json",
-                    response_schema=ENRICHMENT_RESPONSE_JSON_SCHEMA,
-                ),
+            reservation = await asyncio.to_thread(reserve_gemini_call, self._model)
+            response = await self._client.aio.models.generate_content(
+                model=self._model, contents=contents, config=config,
             )
+            await asyncio.to_thread(reconcile_gemini_usage, reservation, response)
+            return response
 
         response = await _call_with_ceiling(
             _generate,

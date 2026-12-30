@@ -45,7 +45,7 @@ from app.services.clip_review_assembly import (
     build_completed_result_from_gemini,
     build_degraded_provider_failure_result,
 )
-from app.services.gemini_spend_cap import record_gemini_call
+from app.services.gemini_spend_cap import GeminiSpendProtectionError
 from app.services.gemini_clip_analyzer import (
     GeminiPipelineError,
     analyze_clip_with_gemini,
@@ -407,20 +407,22 @@ async def finalize_completed_clip_job(
 
         if effective_user_id:
             with Session(engine) as _s:
-                _u = _s.get(UserModel, effective_user_id)
+                # Serialize copying with deletion. If retention wins the lock,
+                # the later deletion purges the copy; if deletion wins, never copy.
+                _u = _s.get(UserModel, effective_user_id, with_for_update=True)
                 from app.models import ClipModel
                 _clip = _s.get(ClipModel, job_id)
-                _consented = retention_allowed(_u, _clip.created_at if _clip else job.created_at)
-            if _consented:
-                retain_clip(
-                    file_path=file_path,
-                    job_id=job_id,
-                    user_id=effective_user_id,
-                    clip_label=label,
-                    clip_metadata=meta,
-                    result=result,
-                    retention_dir=settings.retention_dir,
-                )
+                if (_u and _u.pending_deletion_at is None and _u.hard_deleted_at is None
+                        and retention_allowed(_u, _clip.created_at if _clip else job.created_at)):
+                    retain_clip(
+                        file_path=file_path,
+                        job_id=job_id,
+                        user_id=effective_user_id,
+                        clip_label=label,
+                        clip_metadata=meta,
+                        result=result,
+                        retention_dir=settings.retention_dir,
+                    )
     except Exception:
         logger.warning(
             "clip retention check failed for job_id=%s",
@@ -615,8 +617,9 @@ async def run_clip_job(
                 )
                 cam = _replace(cam, notes=notes)
 
+            incomplete_coverage = first.get("coverage_complete") is False
             insufficient = (first.get("review_readiness") not in ("usable", "limited")
-                            or first.get("motion_detected") is not True)
+                            or first.get("motion_detected") is not True or incomplete_coverage)
             if not settings.analysis_providers_enabled or insufficient:
                 # Launch configuration: no Gemini / Twelve Labs call. Complete honestly
                 # with OpenCV checks only; finalize releases the quota (insufficient).
@@ -629,7 +632,10 @@ async def run_clip_job(
                 if insufficient and settings.analysis_providers_enabled:
                     result.update(
                         review_method="video_check",
-                        review_summary="We couldn't see enough movement for a review.",
+                        review_summary=(
+                            "We couldn't check the full clip. Try trimming or exporting the video again."
+                            if incomplete_coverage else "We couldn't see enough movement for a review."
+                        ),
                         processing_notes=["Only the video check ran."],
                     )
                 logger.info("event=clip_job_video_check_only")
@@ -726,7 +732,6 @@ async def run_clip_job(
                 await _gemini_cache_set(
                     content_sha256, tier_norm, gemini, includes_motion_window=pack.includes_motion_window
                 )
-                record_gemini_call(main_model)
             _main_duration_ms = round((time.time() - t_main) * 1000)
             logger.info(
                 "provider_call_complete",
@@ -787,7 +792,9 @@ async def run_clip_job(
                             outcome="ok",
                             duration_ms=round((time.time() - t_enrich) * 1000),
                         )
-                        record_gemini_call(enrichment_model)
+                    except GeminiSpendProtectionError as e:
+                        logger.info("gemini_enrichment_budget_blocked", job_id=job_id, reason=e.reason)
+                        enrichment = None
                     except Exception:
                         logger.exception(
                             "Gemini enrichment failed after retries job_id=%s",
@@ -876,7 +883,7 @@ def _record_trick_stat(
         from sqlmodel import Session
 
         from app.core.database import get_engine
-        from app.models import TrickStatModel
+        from app.models import TrickStatModel, UserModel
         from app.services.milestones import check_milestones
 
         engine = get_engine()
@@ -889,6 +896,13 @@ def _record_trick_stat(
         readiness = result.get("review_readiness", "insufficient")
 
         with Session(engine) as session:
+            # Account deletion also locks this row before purging stats.
+            # Never recreate progression data after that transaction commits.
+            owner = session.get(UserModel, user_id, with_for_update=True)
+            if (owner is None and get_settings().is_production_or_staging) or (
+                owner is not None and (owner.pending_deletion_at is not None or owner.hard_deleted_at is not None)
+            ):
+                return
             skate_sid = clip_metadata.get("v1_skate_session_id")
             if isinstance(skate_sid, str) and skate_sid.strip():
                 sid = skate_sid.strip()

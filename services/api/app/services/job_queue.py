@@ -8,6 +8,7 @@ import structlog
 from arq.worker import func
 
 from app.core.config import get_settings
+from app.services.apple_revocation import replay_apple_revocations
 from app.services.deletion_queue import HARD_DELETE_TIMEOUT_SECONDS, hard_delete_user_clips, replay_media_cleanup
 
 logger = structlog.get_logger(__name__)
@@ -170,7 +171,19 @@ async def process_clip_job(ctx: dict[str, Any], job_id: str, storage_key: str, u
     storage = build_storage()
 
     existing = repo.get(job_id)
-    if existing and existing.status in ("completed", "failed"):
+    if existing is None:
+        return "skipped:missing"
+    if existing.user_id != user_id:
+        return "skipped:owner_mismatch"
+    from app.models import UserModel
+
+    with Session(engine) as db:
+        owner = db.get(UserModel, user_id)
+        if (owner is None and get_settings().is_production_or_staging) or (
+            owner is not None and (owner.pending_deletion_at is not None or owner.hard_deleted_at is not None)
+        ):
+            return "skipped:account_deleted"
+    if existing.status in ("completed", "failed"):
         logger.info("idempotent_skip job_id=%s status=%s", job_id, existing.status)
         return f"skipped:{existing.status}"
 
@@ -210,6 +223,7 @@ def _worker_cron_jobs():
         cron(reap_pending_clips_cron, minute=0, unique=True),
         cron(replay_clip_dispatch, minute=set(range(2, 60, 5)), unique=True),
         cron(replay_media_cleanup, minute=set(range(0, 60, 5)), unique=True),
+        cron(replay_apple_revocations, minute=set(range(1, 60, 2)), unique=True, timeout=120),
     ]
 
 

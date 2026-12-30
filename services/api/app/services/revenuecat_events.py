@@ -50,22 +50,32 @@ def _locked_user(
     candidate_user_ids: Iterable[str],
     rc_customer_id: str | None,
 ) -> UserModel | None:
-    candidates = _normalized_candidates(candidate_user_ids)
-    for user_id in candidates:
-        row = session.exec(
-            select(UserModel).where(UserModel.id == user_id).with_for_update()
-        ).first()
-        if row is not None:
-            return row
-
-    rc_candidates = _normalized_candidates([rc_customer_id or "", *candidates])
-    if rc_candidates:
-        return session.exec(
-            select(UserModel)
-            .where(UserModel.rc_customer_id.in_(rc_candidates))
-            .with_for_update()
-        ).first()
-    return None
+    # The app uses its backend user ID as the RevenueCat custom App User ID.
+    # Legacy rc_customer_id values were writable by clients; using them as an
+    # account selector would preserve the account-claim vulnerability.
+    candidates = _normalized_candidates([rc_customer_id or "", *candidate_user_ids])
+    if not candidates:
+        return None
+    rows = list(session.exec(
+        select(UserModel)
+        .where(UserModel.id.in_(candidates))
+        .order_by(UserModel.id)
+        .with_for_update()
+    ))
+    # RevenueCat may merge aliases. Never pick the first of two canonical
+    # accounts or mutate a deleted account. Leave this event replayable instead.
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    if row.pending_deletion_at is not None or row.hard_deleted_at is not None:
+        return None
+    # Protect against a legacy cross-account claim. The unique index also
+    # enforces ownership if a conflicting write races with this transaction.
+    conflicting_link = session.exec(
+        select(UserModel.id)
+        .where(UserModel.rc_customer_id == row.id, UserModel.id != row.id)
+    ).first()
+    return None if conflicting_link is not None else row
 
 
 def _locked_entitlement_state(
@@ -281,9 +291,7 @@ def apply_revenuecat_mutation(
                 session.add(state)
 
             bonus_total = _apply_bonus(row, bonus_delta=bonus_delta)
-            rc_id = (rc_customer_id or "").strip()
-            if rc_id:
-                row.rc_customer_id = rc_id
+            row.rc_customer_id = row.id
             session.add(row)
 
             session.commit()

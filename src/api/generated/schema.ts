@@ -134,6 +134,26 @@ export interface paths {
         patch: operations["patch_skater_profile_api_v1_account_skater_profile_patch"];
         trace?: never;
     };
+    "/api/v1/account/apple-deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Apple Account
+         * @description Accept a fresh Apple authorization code for the signed-in account.
+         */
+        post: operations["delete_apple_account_api_v1_account_apple_deletion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account": {
         parameters: {
             query?: never;
@@ -1076,6 +1096,14 @@ export interface components {
             landed: number;
             /** Clip Retention Consent */
             clip_retention_consent: boolean;
+        };
+        /** AppleDeletionRequest */
+        AppleDeletionRequest: {
+            /**
+             * Authorization Code
+             * Format: password
+             */
+            authorization_code: string;
         };
         /** AttemptCompareLatestPayload */
         AttemptCompareLatestPayload: {
@@ -2459,6 +2487,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkaterProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_apple_account_api_v1_account_apple_deletion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppleDeletionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

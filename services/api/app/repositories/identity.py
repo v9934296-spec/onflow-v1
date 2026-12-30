@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import func, update
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 
 from app.core.admin import promote_admin_if_eligible
@@ -19,6 +20,7 @@ from app.models import (
     FeedEventModel,
     LineAttemptModel,
     MilestoneModel,
+    PendingAppleRevocation,
     PendingMediaCleanup,
     RcWebhookDedupModel,
     SessionAttemptModel,
@@ -65,9 +67,11 @@ class IdentityRepository:
         token = uuid.uuid4().hex + uuid.uuid4().hex
         now = _utcnow()
         with self._sf() as session:
-            stmt = select(UserModel).where(UserModel.email == norm)
+            stmt = select(UserModel).where(UserModel.email == norm).with_for_update()
             existing = session.exec(stmt).first()
             if existing:
+                if existing.pending_deletion_at is not None or existing.hard_deleted_at is not None:
+                    raise ValueError("account deleted")
                 uid = existing.id
                 if promote_admin_if_eligible(existing, source="email_session", session=session):
                     session.add(existing)
@@ -108,14 +112,16 @@ class IdentityRepository:
             if row is None:
                 return None
             user = session.get(UserModel, row.user_id)
-            if user and user.tokens_invalidated_at is not None:
+            if user is None or user.pending_deletion_at is not None or user.hard_deleted_at is not None:
+                return None
+            if user.tokens_invalidated_at is not None:
                 inv = user.tokens_invalidated_at
                 if inv.tzinfo is None:
                     inv = inv.replace(tzinfo=timezone.utc)
                 sess_ct = row.created_at
                 if sess_ct.tzinfo is None:
                     sess_ct = sess_ct.replace(tzinfo=timezone.utc)
-                if sess_ct < inv:
+                if sess_ct <= inv:
                     return None
             return row.user_id
 
@@ -195,6 +201,8 @@ class IdentityRepository:
 
     def set_user_tier(self, user_id: str, tier: str, rc_customer_id: str | None = None) -> None:
         rc = (rc_customer_id or "").strip() or None
+        if rc is not None and rc != user_id:
+            raise ValueError("RevenueCat customer id must match the OnFlow account id")
         with self._sf() as session:
             row = session.get(UserModel, user_id)
             if row is None:
@@ -205,15 +213,33 @@ class IdentityRepository:
             session.add(row)
             session.commit()
 
-    def link_rc_customer(self, user_id: str, customer_id: str) -> None:
-        """Leave tier and credits exclusively to the webhook, even under concurrency."""
+    def link_rc_customer(self, user_id: str, customer_id: str) -> bool:
+        """Atomically link only the caller's own canonical ID, without changing entitlements.
+
+        The unique index is the final guard against a conflicting historical mapping,
+        including concurrent writers. An unavailable/deleting account cannot link.
+        """
+        if customer_id != user_id:
+            return False
         with self._sf() as session:
-            session.execute(
-                update(UserModel)
-                .where(UserModel.id == user_id, UserModel.pending_deletion_at.is_(None))
-                .values(rc_customer_id=customer_id)
-            )
-            session.commit()
+            try:
+                result = session.execute(
+                    update(UserModel)
+                    .where(
+                        UserModel.id == user_id,
+                        UserModel.pending_deletion_at.is_(None),
+                        UserModel.hard_deleted_at.is_(None),
+                    )
+                    .values(rc_customer_id=user_id)
+                )
+                if result.rowcount != 1:
+                    session.rollback()
+                    return False
+                session.commit()
+                return True
+            except IntegrityError:
+                session.rollback()
+                return False
 
     def get_user_by_rc_customer(self, rc_customer_id: str) -> str | None:
         rc = (rc_customer_id or "").strip()
@@ -270,18 +296,20 @@ class IdentityRepository:
         with self._sf() as session:
             row: UserModel | None = None
             if provider == "google":
-                row = session.exec(select(UserModel).where(UserModel.google_sub == sub)).first()
+                row = session.exec(select(UserModel).where(UserModel.google_sub == sub).with_for_update()).first()
             elif provider == "apple":
-                row = session.exec(select(UserModel).where(UserModel.apple_sub == sub)).first()
+                row = session.exec(select(UserModel).where(UserModel.apple_sub == sub).with_for_update()).first()
             else:
                 raise ValueError("invalid provider")
 
             if row is None and email_norm:
                 row = session.exec(
-                    select(UserModel).where(func.lower(UserModel.email) == email_norm)
+                    select(UserModel).where(func.lower(UserModel.email) == email_norm).with_for_update()
                 ).first()
 
             if row:
+                if row.pending_deletion_at is not None or row.hard_deleted_at is not None:
+                    raise ValueError("account deleted")
                 if provider == "google":
                     row.google_sub = sub
                 else:
@@ -739,13 +767,20 @@ class IdentityRepository:
                 )
             return out
 
-    def request_account_deletion(self, user_id: str) -> list[str] | None:
+    def request_account_deletion(
+        self, user_id: str, *, apple_revocation: tuple[str, str] | None = None,
+    ) -> list[str] | None:
         """Revoke access, purge records and save all storage keys in one commit."""
         now = _utcnow()
         with self._sf() as session:
             user = session.exec(select(UserModel).where(UserModel.id == user_id).with_for_update()).first()
-            if user is None or user.pending_deletion_at is not None:
+            if user is None or user.pending_deletion_at is not None or user.hard_deleted_at is not None:
                 return None
+            if apple_revocation is not None:
+                expected_subject, ciphertext = apple_revocation
+                if not user.apple_sub or user.apple_sub != expected_subject:
+                    raise ValueError("apple_account_changed")
+                session.add(PendingAppleRevocation(encrypted_token=ciphertext))
             keys: set[str] = set()
             for token in session.exec(select(SessionModel).where(SessionModel.user_id == user_id)):
                 session.delete(token)

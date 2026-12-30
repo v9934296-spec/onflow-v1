@@ -257,3 +257,12 @@ def test_google_transport_error_becomes_unavailable(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(google_auth.id_token, "verify_oauth2_token", _boom)
     with pytest.raises(GoogleAuthUnavailableError):
         google_auth.verify_google_id_token("x" * 20)
+
+
+@pytest.mark.parametrize("claim", ["false", False, None])
+def test_apple_rejects_unverified_email_claim(oauth_client, monkeypatch, claim):
+    monkeypatch.setattr("app.routers.oauth_signin.verify_apple_id_token", lambda _: {
+        "sub": "apple-unverified", "email": "unverified@onflow.test", "email_verified": claim,
+    })
+    r = oauth_client.post("/api/v1/auth/apple", json={"id_token": "x" * 40})
+    assert r.status_code == 403

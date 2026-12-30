@@ -261,6 +261,51 @@
         ]
       }
     },
+    "/api/v1/account/apple-deletion": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Delete Apple Account",
+        "description": "Accept a fresh Apple authorization code for the signed-in account.",
+        "operationId": "delete_apple_account_api_v1_account_apple_deletion_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleDeletionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/account": {
       "delete": {
         "tags": [
@@ -2732,6 +2777,21 @@
           "clip_retention_consent"
         ],
         "title": "ActivityResponse"
+      },
+      "AppleDeletionRequest": {
+        "properties": {
+          "authorization_code": {
+            "type": "string",
+            "format": "password",
+            "title": "Authorization Code",
+            "writeOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "authorization_code"
+        ],
+        "title": "AppleDeletionRequest"
       },
       "AttemptCompareLatestPayload": {
         "properties": {

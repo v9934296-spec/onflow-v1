@@ -14,6 +14,16 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class PendingAppleRevocation(SQLModel, table=True):
+    __tablename__ = "pending_apple_revocations"
+
+    id: str = Field(primary_key=True, default_factory=lambda: str(uuid.uuid4()), max_length=36)
+    encrypted_token: str = Field(sa_column=Column(Text, nullable=False), repr=False)
+    attempts: int = 0
+    next_attempt_at: datetime = Field(default_factory=_utcnow, index=True)
+    created_at: datetime = Field(default_factory=_utcnow)
+
+
 class PendingMediaCleanup(SQLModel, table=True):
     __tablename__ = "pending_media_cleanup"
 
@@ -167,7 +177,7 @@ class UserModel(SQLModel, table=True):
     subscription_product_id: Optional[str] = Field(default=None, max_length=128)
     rc_app_user_id: Optional[str] = Field(default=None, max_length=128)
     reup_expires_at: Optional[datetime] = Field(default=None)
-    rc_customer_id: Optional[str] = Field(default=None, max_length=128)
+    rc_customer_id: Optional[str] = Field(default=None, max_length=128, index=True, unique=True)
     bonus_analyses: int = Field(default=0)
     """Purchased / webhook bonus credits (Re-Up packs, etc.)."""
     auth_provider: Optional[str] = Field(default=None, max_length=32)

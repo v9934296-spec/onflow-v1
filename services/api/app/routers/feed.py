@@ -7,7 +7,7 @@ import json
 import queue
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlmodel import Session, func, select
 
@@ -15,6 +15,8 @@ from app.core.auth import (
     get_current_user,
     get_current_user_sse,
     issue_sse_access_token,
+    resolve_sse_query_token,
+    resolve_user_id_from_token,
 )
 from app.core.database import get_db
 from app.core.tiers import normalize_tier
@@ -229,18 +231,31 @@ async def feed_stream(
         else []
     )
 
-    async def stream():
-        for item in backfill:
-            if await request.is_disconnected():
-                return
-            yield hub.format_message(
-                event_name="feed_event",
-                data=item.model_dump(mode="json"),
-                event_id=item.id,
-            )
+    def still_authorized() -> bool:
+        # A connection opened before account deletion must stop forwarding
+        # queued events on its next heartbeat/event. Tickets also expire.
+        auth = request.headers.get("Authorization") or ""
         try:
+            if auth.lower().startswith("bearer ") and auth[7:].strip():
+                owner = resolve_user_id_from_token(request, auth[7:].strip())
+            else:
+                owner = resolve_sse_query_token(request, request.query_params.get("token") or "")
+            return owner == user_id
+        except HTTPException:
+            return False
+
+    async def stream():
+        try:
+            for item in backfill:
+                if await request.is_disconnected() or not await asyncio.to_thread(still_authorized):
+                    return
+                yield hub.format_message(
+                    event_name="feed_event",
+                    data=item.model_dump(mode="json"),
+                    event_id=item.id,
+                )
             async for chunk in _feed_stream_generator(user_id, subscriber_q, request):
-                if await request.is_disconnected():
+                if await request.is_disconnected() or not await asyncio.to_thread(still_authorized):
                     break
                 yield chunk
         finally:

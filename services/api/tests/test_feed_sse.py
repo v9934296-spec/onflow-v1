@@ -121,3 +121,24 @@ def test_end_session_triggers_sse_notify(authed_client: TestClient) -> None:
 
     message = q.get(timeout=1.0)
     assert "session_recap" in message
+
+
+@pytest.mark.asyncio
+async def test_open_feed_stream_stops_after_account_revocation(client, auth_headers):
+    from types import SimpleNamespace
+    from app.routers.feed import feed_stream
+    from app.services.feed_sse_hub import get_feed_sse_hub
+
+    uid = client.get("/api/v1/account/me", headers=auth_headers).json()["user_id"]
+    async def connected():
+        return False
+    fake_request = SimpleNamespace(
+        app=client.app, headers=auth_headers, query_params={}, is_disconnected=connected,
+    )
+    with Session(get_engine()) as db:
+        response = await feed_stream(fake_request, user_id=uid, db=db, last_event_id=None)
+        iterator = response.body_iterator
+        assert "heartbeat" in await anext(iterator)
+        assert client.delete("/api/v1/account", headers=auth_headers).status_code == 202
+        with pytest.raises(StopAsyncIteration):
+            await anext(iterator)

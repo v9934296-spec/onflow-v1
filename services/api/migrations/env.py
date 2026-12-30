@@ -23,6 +23,7 @@ from app.models import (  # noqa: F401
     GeminiSpendDailyModel,
     LineAttemptModel,
     MilestoneModel,
+    PendingAppleRevocation,
     RcWebhookDedupModel,
     SessionAttemptModel,
     SessionModel,

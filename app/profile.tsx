@@ -15,6 +15,7 @@ import {
   loadActivity,
   stopClipRetention,
   requestAccountDeletion,
+  requestAppleDeletion,
   requestAccountExport,
 } from "@/store/accountActions";
 import { useCallback, useRef, useState } from "react";
@@ -111,16 +112,35 @@ export default function ProfileScreen() {
     }
   }
 
-  async function confirmAccountDeletion() {
+  async function confirmAccountDeletion(manual = false) {
     if (!userId || busy || offline || typed !== "DELETE" || deleting.current) return;
     deleting.current = true;
     setBusy(true);
     setError(null);
     const owner = userId;
     try {
-      const result = await requestAccountDeletion(owner);
+      const result = manual ? await requestAccountDeletion(owner) : await requestAppleDeletion(owner);
       if (!result.ok) {
-        setError("Account deletion could not be requested. Try again while connected.");
+        if (useAuthStore.getState().userId !== owner) return;
+        const { code, status } = result.error;
+        if (code === "apple_cancelled") return;
+        if (!manual && (status === 404 || code === "apple_revocation_unconfigured" ||
+            code === "apple_revocation_unavailable" || code === "apple_prompt_unavailable" ||
+            code === "apple_account_mismatch")) {
+          Alert.alert("Apple disconnection unavailable", [
+            "You can try again later or delete your OnFlow account now.",
+            "If you delete now and use Sign in with Apple, remove OnFlow separately in Settings under your name → Sign in with Apple → OnFlow.",
+          ].join(" "), [
+            { text: "Keep my account", style: "cancel" },
+            { text: "Delete OnFlow only", style: "destructive", onPress: () => {
+              if (useAuthStore.getState().userId === owner) void confirmAccountDeletion(true);
+            } },
+          ]);
+          return;
+        }
+        setError(code === "apple_authorization_invalid"
+          ? "Confirm with the same Apple Account you used to sign in. Your account is unchanged."
+          : "Couldn’t confirm deletion. Check your account status before trying again.");
         return;
       }
       setConfirmDelete(false);
@@ -267,8 +287,8 @@ export default function ProfileScreen() {
               <Text style={{ ...textStyle.h2, color: color.textPrimary }}>Delete your account?</Text>
               <Text style={{ ...textStyle.body, color: color.textSecondary }}>
                 This permanently removes your account, skate history and OnFlow’s local copies, including
-                queued clips. Your library originals stay on your phone. Cancel any subscription separately in
-                Apple Settings.
+                queued clips. Your library originals stay on your phone. Confirm with Apple to disconnect OnFlow.
+                Cancel any subscription separately in Apple Settings.
               </Text>
               <TextField
                 accessibilityLabel="Type DELETE to confirm account deletion"

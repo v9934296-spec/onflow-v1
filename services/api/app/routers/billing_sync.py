@@ -8,7 +8,7 @@ any signed-in user self-upgrade to a paid tier for free.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.core.auth import get_current_user
@@ -69,12 +69,14 @@ def sync_billing(
     repo = request.app.state.repo
     settings = request.app.state.settings
 
-    # Only link an unclaimed customer or refresh this account's own link.
-    if body.rc_app_user_id and body.rc_app_user_id.strip():
+    # Native billing identifies RevenueCat with the backend's stable user ID.
+    # A client may not claim an arbitrary customer, even if no one linked it yet.
+    if body.rc_app_user_id is not None and body.rc_app_user_id.strip():
         rc_id = body.rc_app_user_id.strip()
-        existing = db.get_user_by_rc_customer(rc_id)
-        if existing is None or existing == user_id:
-            db.link_rc_customer(user_id, rc_id)
+        if rc_id != user_id:
+            raise HTTPException(status_code=409, detail="Billing identity does not match the signed-in account.")
+        if not db.link_rc_customer(user_id, rc_id):
+            raise HTTPException(status_code=409, detail="Billing identity cannot be linked; sign in again or contact support.")
 
     current_tier = normalize_tier(db.get_user_tier(user_id))
     bonus = db.get_bonus_analyses(user_id)

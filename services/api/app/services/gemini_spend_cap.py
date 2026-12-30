@@ -1,81 +1,174 @@
-"""Daily Gemini spend cap — fail-closed cost protection (Postgres/SQLite)."""
+"""Atomic UTC-day Gemini attempt reservations (estimated cents, not invoices)."""
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_FLOOR
+from typing import Any
 
 from fastapi import HTTPException, status
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlmodel import Session
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.database import get_engine
 from app.models import GeminiSpendDailyModel
+from app.services.gemini_pipeline_error import GeminiPipelineError
 
 _log = logging.getLogger(__name__)
 
-# Upper-bound estimates per call in USD cents.
+# Conservative per-attempt planning allowances, not provider billing rates.
 _COST_PER_CALL_CENTS: dict[str, int] = {
     "gemini-2.5-flash-lite": 8,
     "gemini-2.5-flash": 20,
-    "pegasus1.5": 25,
+    "gemini-3.5-flash-lite": 8,
 }
+_PAUSED = "High demand right now — analysis is paused. Try again in a few hours."
+_UNAVAILABLE = "Analysis spending protection is temporarily unavailable. Please try again later."
+
+
+class GeminiSpendProtectionError(GeminiPipelineError):
+    """Budget refusal; callers must not retry this as a provider error."""
+
+
+@dataclass(frozen=True)
+class SpendReservation:
+    spend_date: str
+    cents: int
+    protected: bool
 
 
 def _today_utc() -> str:
     return datetime.now(timezone.utc).date().isoformat()
 
 
-def _cap_cents() -> int:
-    """0 = cap disabled (ONFLOW_GEMINI_DAILY_SPEND_CAP_USD unset or zero)."""
-    usd = get_settings().gemini_daily_spend_cap_usd
-    if usd is None or usd <= 0:
-        return 0
-    return int(round(float(usd) * 100))
+def _cap_cents(settings: Settings) -> int | None:
+    """None means disabled. A positive sub-cent cap allows no attempts."""
+    usd = settings.gemini_daily_spend_cap_usd
+    if usd == 0:
+        return None
+    return int((Decimal(str(usd)) * 100).to_integral_value(rounding=ROUND_FLOOR))
 
 
 def estimated_call_cost_cents(model: str) -> int:
-    """Conservative per-call estimate; unknown models use Flash upper bound."""
-    key = (model or "").strip()
-    return _COST_PER_CALL_CENTS.get(key, 20)
+    """Legacy planning estimate; protected unknown models require an explicit override."""
+    return _COST_PER_CALL_CENTS.get((model or "").strip(), 20)
 
 
 def check_daily_spend_cap() -> None:
-    """Raise 429 when today's recorded spend has reached the daily cap."""
-    cap = _cap_cents()
-    if cap <= 0:
+    """Non-consuming API early gate. Worker reservation is the actual arbiter."""
+    cap = _cap_cents(get_settings())
+    if cap is None:
         return
-
-    today = _today_utc()
-    with Session(get_engine()) as session:
-        row = session.get(GeminiSpendDailyModel, today)
-        current = row.spend_usd_cents if row else 0
-        if current >= cap:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="High demand right now — analysis is paused. Try again in a few hours.",
-            )
-
-
-def record_gemini_call(model: str) -> None:
-    """Record one Gemini API call's estimated cost. Best-effort; never raises."""
     try:
-        cost = estimated_call_cost_cents(model)
-        today = _today_utc()
-        now = datetime.now(timezone.utc)
         with Session(get_engine()) as session:
-            row = session.get(GeminiSpendDailyModel, today)
-            if row is None:
-                row = GeminiSpendDailyModel(
-                    spend_date=today,
-                    spend_usd_cents=cost,
-                    job_count=1,
-                    updated_at=now,
-                )
-            else:
-                row.spend_usd_cents += cost
-                row.job_count += 1
-                row.updated_at = now
-            session.add(row)
-            session.commit()
+            row = session.get(GeminiSpendDailyModel, _today_utc())
+            current = row.spend_usd_cents if row else 0
     except Exception:
-        _log.warning("gemini_spend_record_failed", exc_info=True)
+        _log.warning("gemini_spend_check_failed", exc_info=True)
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=_UNAVAILABLE) from None
+    if current >= cap:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_PAUSED)
+
+
+def _increment(date: str, cents: int, calls: int, *, cap: int | None = None) -> bool:
+    """Single SQL upsert: concurrent workers cannot read the same headroom and overspend it."""
+    if cap is not None and cents > cap:
+        return False
+    engine = get_engine()
+    table = GeminiSpendDailyModel.__table__
+    insert = {"postgresql": pg_insert, "sqlite": sqlite_insert}.get(engine.dialect.name)
+    if insert is None:
+        raise RuntimeError("unsupported spend ledger database dialect")
+    now = datetime.now(timezone.utc)
+    stmt = insert(table).values(
+        spend_date=date, spend_usd_cents=cents, job_count=calls, updated_at=now,
+    )
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[table.c.spend_date],
+        set_={
+            "spend_usd_cents": table.c.spend_usd_cents + cents,
+            "job_count": table.c.job_count + calls,
+            "updated_at": now,
+        },
+        where=(table.c.spend_usd_cents <= cap - cents) if cap is not None else None,
+    )
+    with Session(engine) as session:
+        result = session.execute(stmt)
+        admitted = result.rowcount == 1
+        session.commit()  # never call the provider until this succeeds
+    return admitted
+
+
+def reserve_gemini_call(model: str, *, settings: Settings | None = None) -> SpendReservation | None:
+    """Reserve before every generation request (including retries and failed attempts).
+
+    With protection enabled, an unknown model or ledger failure blocks the provider.
+    When explicitly disabled, the same ledger is populated best-effort for diagnostics.
+    No refunds: a timeout, cancellation or malformed response may already be billable.
+    """
+    cfg = settings or get_settings()
+    cap = _cap_cents(cfg)
+    model_key = (model or "").strip()
+    override = cfg.gemini_spend_reservation_cents
+    if cap is not None and model_key not in _COST_PER_CALL_CENTS and override <= 0:
+        _log.error("gemini_spend_unknown_model model=%s", model_key)
+        raise GeminiSpendProtectionError("gemini_spend_unavailable", _UNAVAILABLE)
+    # Operator may increase (never silently reduce) established allowances.
+    cost = max(estimated_call_cost_cents(model_key), override)
+    date = _today_utc()
+    try:
+        admitted = _increment(date, cost, 1, cap=cap)
+    except Exception:
+        _log.warning("gemini_spend_reservation_failed", exc_info=True)
+        if cap is not None:
+            raise GeminiSpendProtectionError("gemini_spend_unavailable", _UNAVAILABLE) from None
+        return None
+    if not admitted:
+        raise GeminiSpendProtectionError("gemini_spend_limit", _PAUSED)
+    return SpendReservation(date, cost, cap is not None)
+
+
+def _usage_estimate_cents(usage: Any) -> int:
+    """Estimate an observed token-count floor using conservative planning ceilings.
+
+    $1/M input and $10/M generated tokens (including reasoning and any unclassified
+    total tokens). These are estimates, NOT invoice prices. Never release headroom
+    using metadata because cache/tiers/modalities and billing can differ.
+    """
+    def count(field: str) -> int:
+        value = getattr(usage, field, None)
+        return value if type(value) is int and value > 0 else 0
+
+    prompt = count("prompt_token_count")
+    output = max(
+        count("candidates_token_count") + count("thoughts_token_count"),
+        count("total_token_count") - prompt,
+        0,
+    )
+    # 100 cents per $1 and 1000 cents per $10, with integer ceiling.
+    return (100 * prompt + 1000 * output + 999_999) // 1_000_000
+
+
+def reconcile_gemini_usage(reservation: SpendReservation | None, response: Any) -> None:
+    """Raise the ledger to an observed usage estimate when larger than reserved.
+
+    Reconciliation remains on the reservation's day even if a response arrives
+    across midnight, and never takes estimated spend below the admitted amount.
+    """
+    if reservation is None:
+        return
+    estimate = _usage_estimate_cents(getattr(response, "usage_metadata", None))
+    extra = estimate - reservation.cents
+    if extra <= 0:
+        return
+    try:
+        _increment(reservation.spend_date, extra, 0)
+    except Exception:
+        _log.error("gemini_spend_reconciliation_failed extra_cents=%d", extra, exc_info=True)
+        if reservation.protected:
+            raise GeminiSpendProtectionError("gemini_spend_unavailable", _UNAVAILABLE) from None
+    else:
+        _log.warning("gemini_spend_reservation_exceeded extra_cents=%d", extra)
