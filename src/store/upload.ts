@@ -128,7 +128,9 @@ async function runUnlocked(localId: string): Promise<OutboxRow | null> {
   if (existing.state === "review" || existing.state === "ready" || existing.state === "cancelled" || existing.state === "failed_permanent") {
     return existing;
   }
-  const prepared = await prepareOwnedClip(existing.localUri, existing.sizeBytes);
+  const prepared = await prepareOwnedClip(existing.localUri, existing.sizeBytes, {
+    alreadyStripped: !!existing.preparedCopy,
+  });
   let working = existing;
   if (prepared.sizeBytes !== existing.sizeBytes) {
     working = { ...existing, sizeBytes: prepared.sizeBytes };

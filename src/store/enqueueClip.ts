@@ -23,7 +23,7 @@ export async function enqueueClip(draft: OutboxRow, approval: Approval) {
     ? await persistOwnedClip(video.uri, `${localId}-prepared`, "video/mp4", sizeBytes)
     : draft.localUri;
   if (!localUri) return null;
-  const prepared = await prepareOwnedClip(localUri, sizeBytes);
+  const prepared = await prepareOwnedClip(localUri, sizeBytes, { alreadyStripped: !!video });
   const creation = draft.mediaKind === "imported" && video?.capturedAt &&
     Number.isFinite(Date.parse(video.capturedAt)) ? video.capturedAt : null;
   const capturedAt = creation ?? draft.capturedAt;

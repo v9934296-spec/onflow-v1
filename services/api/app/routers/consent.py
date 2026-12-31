@@ -47,12 +47,10 @@ def grant_consent(
     user_id: str = Depends(get_current_user),
 ) -> ConsentGrantResponse:
     db = request.app.state.db
-    forwarded = request.headers.get("x-forwarded-for")
-    ip = (
-        forwarded.split(",")[0].strip()
-        if forwarded
-        else (request.client.host if request.client else None)
-    )
+    # request.client.host is the real client IP once uvicorn runs with
+    # --proxy-headers behind Railway. Never read X-Forwarded-For directly:
+    # a client-supplied header would let anyone forge their consent IP.
+    ip = request.client.host if request.client else None
     ua = request.headers.get("user-agent")
     user = db.grant_consent(
         user_id,
