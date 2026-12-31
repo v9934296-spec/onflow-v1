@@ -1,7 +1,8 @@
 """Strip GPS / location atoms from MP4 and QuickTime clips.
 
 Launch contract: location metadata is removed before analysis. The client
-strips first; this module is the server backstop on complete-upload.
+strips first; this module is the server backstop, run in the ARQ worker
+(clip_worker) on the already-downloaded clip — never on the API request path.
 """
 from __future__ import annotations
 

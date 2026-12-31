@@ -27,4 +27,9 @@ RUN python3.12 -c "import fastapi, sqlmodel, arq, structlog, alembic, boto3, red
 RUN mkdir -p /app/data/uploads && chown -R nonroot:nonroot /app
 USER nonroot
 EXPOSE 8080
-CMD ["sh", "-c", "python3.12 -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
+# --proxy-headers: Railway terminates TLS at its edge proxy; without this,
+# request.client.host is the proxy IP for every user and slowapi buckets all
+# sign-ins into one global rate-limit counter. Railway overwrites
+# X-Forwarded-For at the edge, so trusting forwarded headers here is safe;
+# do not reuse this flag behind a proxy that passes client-supplied XFF.
+CMD ["sh", "-c", "python3.12 -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips=*"]

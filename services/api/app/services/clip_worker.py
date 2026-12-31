@@ -62,6 +62,7 @@ from app.services.stats_logic import (
 )
 from app.services.trick_registry import normalize_trick_name
 from app.services.video_first_pass import analyze_video_first_pass
+from app.services.video_location import strip_location_file
 from app.services.video_signature import looks_like_video
 
 logger = structlog.get_logger(__name__)
@@ -454,6 +455,41 @@ def _technical_quality_summary(first: dict[str, Any]) -> str:
     return "; ".join(parts) if parts else "no extra limits flagged in automated pass"
 
 
+async def _strip_location_in_worker(file_path: str, storage_key: str) -> None:
+    """Server backstop for GPS/location stripping, run in the worker.
+
+    The worker already downloaded the clip for analysis, so stripping here
+    costs no extra transfer — unlike complete-upload, which would pull the
+    full video into the API container on the request path. The stripped
+    bytes are re-uploaded only when the blob is retained for playback;
+    otherwise the remote object is deleted after processing anyway.
+    Fail-open: a strip error must never fail an otherwise readable clip.
+    """
+    try:
+        changed = strip_location_file(file_path)
+    except Exception:
+        logger.warning("clip_location_strip_failed", exc_info=True)
+        return
+    if not changed or not storage_key or not should_retain_upload_blob():
+        return
+    try:
+        from app.services.object_storage import build_storage
+
+        storage = build_storage()
+        # LocalStorage.put truncates its destination; when the local object
+        # IS the file we stripped, it is already correct on disk.
+        local_object = Path(get_settings().upload_dir) / storage_key
+        try:
+            if Path(file_path).resolve() == local_object.resolve():
+                return
+        except OSError:
+            pass
+        with open(file_path, "rb") as source:
+            await storage.put(storage_key, source, "video/mp4")
+    except Exception:
+        logger.warning("clip_location_strip_reupload_failed", exc_info=True)
+
+
 async def run_clip_job(
     job_id: str,
     file_path: str,
@@ -556,6 +592,10 @@ async def run_clip_job(
                     skip_remote_delete=should_retain_upload_blob(),
                 )
                 return
+
+            # Strip GPS/location before first-pass, Gemini, and any retention
+            # copy. Client strips first; this is the server backstop.
+            await _strip_location_in_worker(file_path, storage_key)
 
             settings = get_settings()
             enable_motion_window = settings.enable_motion_window

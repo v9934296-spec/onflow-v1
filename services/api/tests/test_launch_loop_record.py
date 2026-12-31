@@ -64,7 +64,7 @@ def test_clip_history_paginates_with_cursor(authed_client: TestClient) -> None:
     assert page2.json()["next_cursor"] is None or len(page2.json()["clips"]) <= 2
 
 
-def test_complete_upload_strips_location_metadata(
+def test_worker_strips_location_metadata_before_analysis(
     authed_client: TestClient, monkeypatch
 ) -> None:
     async def _skip_enqueue(*_a, **_k):
@@ -89,6 +89,14 @@ def test_complete_upload_strips_location_metadata(
     dest.write_bytes(payload)
     done = authed_client.post(f"/api/v1/clips/{initiated.json()['clip_id']}/complete-upload")
     assert done.status_code == 200, done.text
+    # Complete-upload must NOT download/strip on the API request path; the
+    # worker strips the already-downloaded clip before analysis/retention.
+    assert b"+37.7749-122.4194/" in dest.read_bytes()
+    import asyncio
+
+    from app.services.clip_worker import _strip_location_in_worker
+
+    asyncio.run(_strip_location_in_worker(str(dest), initiated.json()["storage_key"]))
     stored = dest.read_bytes()
     assert b"+37.7749-122.4194/" not in stored
     assert b"ftyp" in stored
