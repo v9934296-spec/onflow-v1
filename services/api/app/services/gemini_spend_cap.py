@@ -94,10 +94,11 @@ def _increment(date: str, cents: int, calls: int, *, cap: int | None = None) -> 
             "updated_at": now,
         },
         where=(table.c.spend_usd_cents <= cap - cents) if cap is not None else None,
-    )
+    ).returning(table.c.spend_date)
     with Session(engine) as session:
-        result = session.execute(stmt)
-        admitted = result.rowcount == 1
+        # A conditional UPSERT returns a row only if it inserts or updates.
+        # Driver rowcount is not reliable for INSERT; consume RETURNING before commit.
+        admitted = session.execute(stmt).scalar_one_or_none() is not None
         session.commit()  # never call the provider until this succeeds
     return admitted
 
