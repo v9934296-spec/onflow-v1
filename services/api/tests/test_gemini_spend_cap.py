@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException
@@ -63,6 +63,23 @@ def _totals(date=None):
     with Session(get_engine()) as session:
         row = session.get(GeminiSpendDailyModel, date or ledger._today_utc())
         return (row.spend_usd_cents, row.job_count) if row else (0, 0)
+
+
+@pytest.mark.parametrize("returned_date, expected", [("2026-01-01", True), (None, False)])
+def test_upsert_admission_uses_returned_row_not_driver_rowcount(monkeypatch, returned_date, expected) -> None:
+    # PostgreSQL drivers may not report a reliable rowcount for an INSERT/upsert.
+    # A conditional UPSERT returns an actual row only when it inserted or updated.
+    session = MagicMock()
+    result = session.execute.return_value
+    result.rowcount = -1
+    result.scalar_one_or_none.return_value = returned_date
+    context = MagicMock()
+    context.__enter__.return_value = session
+    monkeypatch.setattr(ledger, "Session", lambda engine: context)
+    assert ledger._increment("2026-01-01", 8, 1, cap=80) is expected
+    assert "RETURNING" in str(session.execute.call_args.args[0]).upper()
+    result.scalar_one_or_none.assert_called_once_with()
+    session.commit.assert_called_once_with()
 
 
 def test_cap_disabled_and_attempts_still_recorded() -> None:
